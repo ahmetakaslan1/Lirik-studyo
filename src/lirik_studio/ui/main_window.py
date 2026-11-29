@@ -86,6 +86,11 @@ class MainWindow(QMainWindow):
         self.lbl_model_badge.setStyleSheet("color: #94a3b8; font-size: 12px;")
         top_layout.addWidget(self.lbl_model_badge)
 
+        self.btn_ai_quota_info = QPushButton(S.BTN_AI_QUOTA_INFO, self)
+        self.btn_ai_quota_info.setStyleSheet("padding: 5px 10px; font-size: 12px; color: #bae6fd;")
+        self.btn_ai_quota_info.clicked.connect(self.show_ai_quota_info)
+        top_layout.addWidget(self.btn_ai_quota_info)
+
         self.btn_ai_settings = QPushButton(S.BTN_AI_SETTINGS, self)
         self.btn_ai_settings.clicked.connect(self.open_ai_settings)
         top_layout.addWidget(self.btn_ai_settings)
@@ -217,6 +222,10 @@ class MainWindow(QMainWindow):
     def _on_open_project_from_projects_page(self, project_path: Path) -> None:
         self.studio_page.load_project_from_path(project_path)
         self.open_module("studio")
+
+    def show_ai_quota_info(self) -> None:
+        """Gemini API kotasının nerelerde kullanıldığını açıkça gösteren bilgi penceresi açar."""
+        QMessageBox.information(self, S.AI_QUOTA_INFO_TITLE, S.AI_QUOTA_INFO_FULL)
 
     def open_ai_settings(self) -> None:
         """Yapay zeka ve kısayol ayarları penceresini açar; kaydedilirse rozeti ve kısayolları yeniler."""

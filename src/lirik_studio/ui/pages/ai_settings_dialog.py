@@ -138,6 +138,14 @@ class AISettingsDialog(QDialog):
         sec_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
         layout.addWidget(sec_note)
 
+        quota_box = QLabel(S.AI_QUOTA_INFO_FULL, tab)
+        quota_box.setWordWrap(True)
+        quota_box.setStyleSheet(
+            "background-color: #172554; color: #dbeafe; border: 1px solid #3b82f6; "
+            "border-radius: 6px; padding: 8px 10px; font-size: 12px;"
+        )
+        layout.addWidget(quota_box)
+
         ai_btns = QHBoxLayout()
         self.btn_test = QPushButton(S.AI_BTN_TEST_CONN, tab)
         self.btn_list = QPushButton(S.AI_BTN_LIST_MODELS, tab)

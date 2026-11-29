@@ -26,10 +26,10 @@ class SubtitleStyle:
 
     id: str = "default"
     font_family: str = "Noto Sans"
-    font_size: int = 48
+    font_size: int = 54
     primary_color: str = "#FFFFFF"
     outline_color: str = "#000000"
-    outline_width: int = 2
+    outline_width: int = 0
     shadow: int = 0
     box_enabled: bool = False
     box_color: str = "#00000080"  # #RRGGBBAA (AA=FF tam opak, AA=80 %50 yarı saydam)
@@ -46,10 +46,10 @@ class SubtitleStyle:
         return cls(
             id=str(data.get("id", "default")),
             font_family=str(data.get("font_family", "Noto Sans")),
-            font_size=int(data.get("font_size", 48)),
+            font_size=int(data.get("font_size", 54)),
             primary_color=str(data.get("primary_color", "#FFFFFF")),
             outline_color=str(data.get("outline_color", "#000000")),
-            outline_width=int(data.get("outline_width", 2)),
+            outline_width=int(data.get("outline_width", 0)),
             shadow=int(data.get("shadow", 0)),
             box_enabled=bool(data.get("box_enabled", False)),
             box_color=str(data.get("box_color", "#00000080")),
@@ -129,7 +129,7 @@ def generate_ass_content(
         box_ass = hex_to_ass_color(style.box_color)
         outline_ass = box_ass
         back_ass = box_ass
-        outline_val = max(8, style.outline_width * 3)
+        outline_val = max(10, style.outline_width * 3)
         shadow_val = 0
     else:
         border_style = 1

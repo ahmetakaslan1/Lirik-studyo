@@ -68,6 +68,7 @@ class ProjectSettings:
     resolution: list[int] = field(default_factory=lambda: [1920, 1080])
     fps: int = 30
     background_color: str = "#000000"
+    fill_mode: str = "contain"  # "contain" (Tam Sığdır) | "cover" (Kenarsız Doldur / Kırp)
 
 
 @dataclass
@@ -288,6 +289,7 @@ class StudioProject:
             resolution=list(settings_raw.get("resolution", [1920, 1080])),
             fps=int(settings_raw.get("fps", 30)),
             background_color=str(settings_raw.get("background_color", "#000000")),
+            fill_mode=str(settings_raw.get("fill_mode", "contain")),
         )
         assets = [
             AssetItem(id=str(a["id"]), type=str(a["type"]), path=str(a["path"]))

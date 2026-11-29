@@ -19,7 +19,7 @@ import shutil
 import tempfile
 
 from lirik_studio.core.app_config import load_app_config
-from lirik_studio.core.encoder_detection import get_video_encoder_args
+from lirik_studio.core.encoder_detection import get_video_encoder_args, is_nvenc_available
 from lirik_studio.core.errors import ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
@@ -176,10 +176,17 @@ def build_studio_ffmpeg_args(
                     input_args.extend(["-ss", f"{clip.trim_in:.3f}"])
                 input_args.extend(["-t", f"{dur:.3f}", "-i", file_str])
 
-            base_norm = (
-                f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
-            )
+            fill_mode = getattr(project.settings, "fill_mode", "contain")
+            if fill_mode == "cover":
+                base_norm = (
+                    f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                    f"crop={width}:{height},setsar=1"
+                )
+            else:
+                base_norm = (
+                    f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
+                )
             if asset.type == "image" and clip.zoom:
                 filter_parts.append(
                     f"{base_norm},"
@@ -315,17 +322,7 @@ def build_studio_ffmpeg_args(
     elif music_audio_label:
         audio_map_args = ["-map", f"[{music_audio_label}]", "-c:a", "aac", "-b:a", "192k"]
 
-    if is_preview:
-        video_enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
-    else:
-        try:
-            cfg = load_app_config()
-            prefer_nvenc = cfg.ffmpeg.prefer_nvenc
-            crf = cfg.ffmpeg.video_crf
-        except Exception:  # noqa: BLE001
-            prefer_nvenc = True
-            crf = 18
-        video_enc = get_video_encoder_args(prefer_nvenc=prefer_nvenc, crf=crf)
+    video_enc = _studio_video_encoder_args(is_preview)
 
     args = [
         *input_args,
@@ -470,6 +467,7 @@ def compute_studio_base_signature(
         "h": int(height),
         "fps": int(fps),
         "bg": project.settings.background_color,
+        "fill": getattr(project.settings, "fill_mode", "contain"),
         "max_d": round(float(max_duration), 3) if max_duration is not None else None,
         "empty_target_dur": (
             round(max(get_project_audio_duration(project), _get_project_subtitle_duration(project), 1.0), 3)
@@ -484,8 +482,6 @@ def compute_studio_base_signature(
 
 
 def _studio_video_encoder_args(is_preview: bool) -> list[str]:
-    if is_preview:
-        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
     try:
         cfg = load_app_config()
         prefer_nvenc = cfg.ffmpeg.prefer_nvenc
@@ -493,6 +489,17 @@ def _studio_video_encoder_args(is_preview: bool) -> list[str]:
     except Exception:  # noqa: BLE001
         prefer_nvenc = True
         crf = 18
+    if is_preview:
+        if prefer_nvenc and is_nvenc_available():
+            return [
+                "-c:v", "h264_nvenc",
+                "-preset", "p1",
+                "-rc", "vbr",
+                "-cq", "26",
+                "-b:v", "0",
+                "-pix_fmt", "yuv420p",
+            ]
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
     return get_video_encoder_args(prefer_nvenc=prefer_nvenc, crf=crf)
 
 
@@ -521,8 +528,9 @@ def _render_studio_with_stage_cache(
     with tempfile.TemporaryDirectory(prefix="lirik_studio_stage_") as tmp:
         work = Path(tmp)
         has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
+        stage1_needed = not (base_cache_path.exists() and base_cache_path.stat().st_size > 0)
 
-        if not (base_cache_path.exists() and base_cache_path.stat().st_size > 0):
+        if stage1_needed:
             base_args, total_dur = build_studio_ffmpeg_args(
                 project=project,
                 width=width,
@@ -535,7 +543,7 @@ def _render_studio_with_stage_cache(
 
             def _stage1_cb(pct: int) -> None:
                 if progress_callback is not None:
-                    scaled = int(round(pct * 0.78)) if has_ass else pct
+                    scaled = int(round(pct * 0.75)) if has_ass else pct
                     progress_callback(scaled)
 
             run_ffmpeg_command(
@@ -568,7 +576,8 @@ def _render_studio_with_stage_cache(
 
             def _stage2_cb(pct: int) -> None:
                 if progress_callback is not None:
-                    progress_callback(min(100, 78 + int(round(pct * 0.22))))
+                    scaled = min(100, 75 + int(round(pct * 0.25))) if stage1_needed else pct
+                    progress_callback(scaled)
 
             run_ffmpeg_command(
                 args=[
@@ -619,6 +628,13 @@ def export_studio_project(
     )
 
 
+PREVIEW_RESOLUTIONS: dict[int, tuple[int, int]] = {
+    360: (640, 360),
+    480: (854, 480),
+    720: (1280, 720),
+}
+
+
 def render_studio_preview(
     project: StudioProject,
     output_path: Path,
@@ -626,13 +642,14 @@ def render_studio_preview(
     extra_fonts: list[Path] | None = None,
     progress_callback: ProgressCallback | None = None,
     cancel_check: CancelCheck | None = None,
+    preview_height: int = 360,
 ) -> Path:
-    """Stüdyo projesinden 640x360 çözünürlüklü hızlı önizleme üretir.
+    """Stüdyo projesinden hızlı önizleme (varsayılan `640x360`, isteğe bağlı `480p/720p`) üretir.
 
     `max_preview_seconds=None` verildiğinde videonun tamamını (baştan sona) üretir;
     sayı verildiğinde (örn. 10.0) yalnızca o süre kadar hızlı önizleme üretir.
     """
-    width, height = 640, 360
+    width, height = PREVIEW_RESOLUTIONS.get(int(preview_height), (640, 360))
     fps = int(project.settings.fps or 30)
     return _render_studio_with_stage_cache(
         project=project,

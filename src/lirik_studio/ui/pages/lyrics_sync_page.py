@@ -82,6 +82,14 @@ class LyricsSyncPage(QWidget):
         title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
         root.addWidget(title_lbl)
 
+        quota_lbl = QLabel(
+            "ℹ Not: Google Gemini API kotası uygulamada YALNIZCA bu modüldeki yapay zeka zamanlama işleminde ve Bağlantı Testinde kullanılır; Stüdyo ve kesici araçları API olmadan %100 yerel çalışır.",
+            self,
+        )
+        quota_lbl.setWordWrap(True)
+        quota_lbl.setStyleSheet("color: #93c5fd; font-size: 12px;")
+        root.addWidget(quota_lbl)
+
         # 1. TXT ve Ses seçim satırları
         txt_row = QHBoxLayout()
         self._btn_select_txt = QPushButton(S.LYR_BTN_SELECT_TXT, self)

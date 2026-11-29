@@ -142,10 +142,28 @@ class _TimelineCanvas(QWidget):
         vis_dur = self._visual_gross_duration()
         return max(10.0, vis_dur, self._music_duration)
 
-    def _visual_gross_duration(self) -> float:
+    def _effective_transition_overlap(self, idx: int) -> float:
+        """İki klip arasındaki FFmpeg `xfade` bindirme süresini döndürür."""
         if not self._project:
             return 0.0
-        return sum(max(0.5, c.duration) for c in self._project.tracks.visual)
+        clips = self._project.tracks.visual
+        if not (0 <= idx < len(clips) - 1):
+            return 0.0
+        cur_clip = clips[idx]
+        next_clip = clips[idx + 1]
+        tr = cur_clip.transition_out
+        if tr and tr.type and tr.type != "none" and tr.duration > 0:
+            return round(
+                min(tr.duration, max(0.5, cur_clip.duration) * 0.45, max(0.5, next_clip.duration) * 0.45),
+                3,
+            )
+        return 0.0
+
+    def _visual_gross_duration(self) -> float:
+        """FFmpeg geçiş bindirmeleri düşülmüş gerçek net görsel toplam süreyi döndürür."""
+        if not self._project:
+            return 0.0
+        return self._project.total_visual_duration()
 
     def _refresh_cached_tracks(self) -> None:
         if not self._project:
@@ -187,7 +205,7 @@ class _TimelineCanvas(QWidget):
         return max(0.0, round((x - LEFT_HEADER_W) / max(1.0, self._px_per_sec), 2))
 
     def _clip_rects(self) -> list[tuple[int, QRectF, QRectF | None]]:
-        """Her görsel klibin `(index, clip_rect, transition_badge_rect)` listesini hesaplar."""
+        """Her görsel klibin FFmpeg geçiş süresiyle birebir uyumlu `(index, clip_rect, badge_rect)` listesini hesaplar."""
         if not self._project:
             return []
         out: list[tuple[int, QRectF, QRectF | None]] = []
@@ -195,8 +213,10 @@ class _TimelineCanvas(QWidget):
         clips = self._project.tracks.visual
         for idx, clip in enumerate(clips):
             dur = max(0.5, clip.duration)
+            eff_tr = self._effective_transition_overlap(idx)
+            net_dur = max(0.3, dur - eff_tr)
             x1 = self._sec_to_x(cursor_sec)
-            w = max(24.0, dur * self._px_per_sec)
+            w = max(24.0, net_dur * self._px_per_sec)
             rect = QRectF(x1, VIS_TRACK_Y, w, VIS_TRACK_H)
 
             badge_rect: QRectF | None = None
@@ -206,7 +226,7 @@ class _TimelineCanvas(QWidget):
                 badge_rect = QRectF(bx, by, 38.0, 28.0)
 
             out.append((idx, rect, badge_rect))
-            cursor_sec += dur
+            cursor_sec += net_dur
         return out
 
     def _mute_badge_rect(self, clip_rect: QRectF, idx: int = 0) -> QRectF:

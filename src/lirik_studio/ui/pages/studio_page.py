@@ -13,13 +13,14 @@ from pathlib import Path
 import time
 from typing import Any
 
-from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QDrag,
     QFont,
     QFontMetrics,
     QIcon,
+    QKeyEvent,
     QKeySequence,
     QLinearGradient,
     QPainter,
@@ -315,12 +316,37 @@ class _MediaCardDelegate(QStyledItemDelegate):
 
 
 class _MediaPoolListWidget(_CompactListWidget):
-    """Medyam havuzundan zaman çizelgesine sürükle-bırak (ve liste/ızgara görünümü) destekli liste."""
+    """Medyam havuzundan zaman çizelgesine sürükle-bırak, çoklu seçim ve havuzdan silme destekli liste."""
+
+    delete_pool_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setDragEnabled(True)
         self.setMouseTracking(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_pool_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        item = self.itemAt(event.pos())
+        if item is None:
+            return
+        if not item.isSelected():
+            self.setCurrentItem(item)
+        menu = QMenu(self)
+        act_add = menu.addAction(S.STU_TL_BTN_ADD_TO_TL)
+        act_del = menu.addAction(S.STU_TL_BTN_DELETE_FROM_POOL)
+        chosen = menu.exec(event.globalPos())
+        if chosen == act_add:
+            self.itemDoubleClicked.emit(item)
+        elif chosen == act_del:
+            self.delete_pool_requested.emit()
 
     def startDrag(self, _supported_actions) -> None:  # noqa: N802
         item = self.currentItem()
@@ -364,8 +390,12 @@ class StudioPage(QWidget):
 
         self._auto_preview_timer = QTimer(self)
         self._auto_preview_timer.setSingleShot(True)
-        self._auto_preview_timer.setInterval(650)
+        self._auto_preview_timer.setInterval(750)
         self._auto_preview_timer.timeout.connect(self._on_auto_preview_timer)
+
+        self._job_tick_timer = QTimer(self)
+        self._job_tick_timer.setInterval(1000)
+        self._job_tick_timer.timeout.connect(self._on_job_tick)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 4, 14, 6)
@@ -423,26 +453,43 @@ class StudioPage(QWidget):
         self.view_stack.setMaximumHeight(200)
         root.addWidget(self.view_stack)
 
-        # Tek ve Birleşik Alt İşlem Çubuğu (Yinelenen düğmeler kaldırıldı)
+        # Tek ve Birleşik Alt İşlem Çubuğu (Önizleme Kalitesi + Net Kalite Notu + İndir)
         act_row = QHBoxLayout()
+        act_row.setSpacing(6)
         self._btn_preview_full = QPushButton(S.STU_BTN_PREVIEW_FULL, self)
         self._btn_preview_full.setStyleSheet(
-            "background-color: #0284c7; color: #ffffff; font-weight: bold; padding: 6px 14px;"
+            "background-color: #0284c7; color: #ffffff; font-weight: bold; padding: 6px 12px;"
+        )
+        self.combo_preview_quality = QComboBox(self)
+        self.combo_preview_quality.addItem(S.STU_PREV_QUAL_360, 360)
+        self.combo_preview_quality.addItem(S.STU_PREV_QUAL_480, 480)
+        self.combo_preview_quality.addItem(S.STU_PREV_QUAL_720, 720)
+        self.combo_preview_quality.setToolTip(S.STU_PREV_QUALITY_HINT)
+        self.combo_preview_quality.setStyleSheet("padding: 4px 6px; font-size: 12px;")
+        self.combo_preview_quality.currentIndexChanged.connect(
+            lambda _idx: self._schedule_auto_preview(immediate=False)
+            if (self._has_any_scene_content() and self.chk_auto_preview.isChecked())
+            else None
         )
         self.chk_auto_preview = QCheckBox(S.STU_CHK_AUTO_PREVIEW, self)
         self.chk_auto_preview.setChecked(True)
         self._btn_export = QPushButton(S.STU_BTN_EXPORT_VIDEO_FMT.format(res="1080p"), self)
         self._btn_export.setStyleSheet(
-            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 6px 16px;"
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 6px 14px;"
         )
         self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
         self._btn_cancel.setEnabled(False)
+        lbl_prev_hint = QLabel("ℹ İndirmede tam çözünürlük", self)
+        lbl_prev_hint.setToolTip(S.STU_PREV_QUALITY_HINT)
+        lbl_prev_hint.setStyleSheet("color: #94a3b8; font-size: 11px;")
 
         act_row.addWidget(self._btn_preview_full)
+        act_row.addWidget(self.combo_preview_quality)
         act_row.addWidget(self.chk_auto_preview)
-        act_row.addSpacing(8)
+        act_row.addSpacing(4)
         act_row.addWidget(self._btn_export)
         act_row.addWidget(self._btn_cancel)
+        act_row.addWidget(lbl_prev_hint)
         act_row.addStretch(1)
         root.addLayout(act_row)
 
@@ -514,6 +561,7 @@ class StudioPage(QWidget):
     def on_page_leave(self) -> bool:
         """Kullanıcı Ana Ekrana dönerken oynatıcıyı ve önizleme işlemlerini durdurur."""
         self._auto_preview_timer.stop()
+        self._job_tick_timer.stop()
         self._player.stop()
         if self._active_job is not None:
             if self._is_preview_job:
@@ -716,6 +764,7 @@ class StudioPage(QWidget):
         self._media_card_delegate = _MediaCardDelegate(self._tl_media_list)
         self._tl_media_list.setItemDelegate(self._media_card_delegate)
         self._tl_media_list.itemDoubleClicked.connect(self._on_media_pool_double_clicked)
+        self._tl_media_list.delete_pool_requested.connect(self.delete_selected_pool_items)
         m_layout.addWidget(self._tl_media_list, stretch=1)
 
         order_row = QHBoxLayout()
@@ -746,8 +795,15 @@ class StudioPage(QWidget):
         btn_del = QPushButton(S.STU_TL_BTN_REMOVE_FROM_TL, media_tab)
         btn_del.setStyleSheet("padding: 4px 6px; font-size: 11px;")
         btn_del.clicked.connect(self._remove_selected_visual)
+        self.btn_tl_delete_pool = QPushButton(S.STU_TL_BTN_DELETE_FROM_POOL, media_tab)
+        self.btn_tl_delete_pool.setStyleSheet("padding: 4px 6px; font-size: 11px; color: #fca5a5;")
+        self.btn_tl_delete_pool.setToolTip(
+            "Seçili medya(lar)ı Medyam havuzundan ve zaman çizelgesinden tamamen kaldırır (Ctrl/Shift ile çoklu seçim)"
+        )
+        self.btn_tl_delete_pool.clicked.connect(self.delete_selected_pool_items)
         m_btns.addWidget(btn_fit)
         m_btns.addWidget(btn_del)
+        m_btns.addWidget(self.btn_tl_delete_pool)
         m_layout.addLayout(m_btns)
         panel.addTab(media_tab, S.STU_TL_TAB_MEDIA)
 
@@ -814,12 +870,19 @@ class StudioPage(QWidget):
         self.edit_proj_name.textChanged.connect(self._on_proj_name_changed)
         row.addWidget(self.edit_proj_name)
 
-        row.addSpacing(8)
+        row.addSpacing(6)
         row.addWidget(QLabel(S.STU_LBL_RESOLUTION, self))
         self.combo_res = QComboBox(self)
         self.combo_res.addItems(["1080p", "720p", "4K"])
         self.combo_res.currentTextChanged.connect(self._on_resolution_changed)
         row.addWidget(self.combo_res)
+
+        row.addWidget(QLabel(S.STU_LBL_FILL_MODE, self))
+        self.combo_fill_mode = QComboBox(self)
+        self.combo_fill_mode.addItem(S.STU_FILL_CONTAIN, "contain")
+        self.combo_fill_mode.addItem(S.STU_FILL_COVER, "cover")
+        self.combo_fill_mode.currentIndexChanged.connect(self._on_fill_mode_changed)
+        row.addWidget(self.combo_fill_mode)
 
         self.btn_bg_color = QPushButton(f"{S.STU_BTN_BG_COLOR} (#000000)", self)
         self.btn_bg_color.clicked.connect(self._on_pick_bg_color)
@@ -895,6 +958,7 @@ class StudioPage(QWidget):
         self.spin_clip_trim = QDoubleSpinBox(tab)
         self.spin_clip_trim.setRange(0.0, 3600.0)
         self.spin_clip_trim.setSuffix(S.TIME_SUFFIX_SECONDS)
+        self.spin_clip_trim.setKeyboardTracking(False)
         edit_row1.addWidget(self.spin_clip_trim)
 
         edit_row1.addSpacing(10)
@@ -921,6 +985,7 @@ class StudioPage(QWidget):
         self.spin_trans_dur.setRange(0.0, 10.0)
         self.spin_trans_dur.setSingleStep(0.2)
         self.spin_trans_dur.setValue(1.0)
+        self.spin_trans_dur.setKeyboardTracking(False)
         edit_row2.addWidget(self.spin_trans_dur)
 
         btn_apply_clip = QPushButton(S.STU_BTN_APPLY_CLIP, tab)
@@ -970,6 +1035,7 @@ class StudioPage(QWidget):
         self.spin_music_vol.setRange(0.0, 3.0)
         self.spin_music_vol.setSingleStep(0.1)
         self.spin_music_vol.setValue(1.0)
+        self.spin_music_vol.setKeyboardTracking(False)
         row2.addWidget(self.spin_music_vol)
         row2.addStretch(1)
         layout.addLayout(row2)
@@ -1004,6 +1070,7 @@ class StudioPage(QWidget):
         self.spin_sub_offset.setDecimals(2)
         self.spin_sub_offset.setSingleStep(0.2)
         self.spin_sub_offset.setSuffix(S.TIME_SUFFIX_SECONDS)
+        self.spin_sub_offset.setKeyboardTracking(False)
         row1b.addWidget(self.spin_sub_offset)
         layout.addLayout(row1b)
 
@@ -1426,6 +1493,7 @@ class StudioPage(QWidget):
         if not checker():
             return False
         self._auto_preview_timer.stop()
+        self._job_tick_timer.stop()
         self._pending_preview_restart = False
         if self._active_job is not None and self._is_preview_job:
             self._active_job.request_cancel()
@@ -1469,8 +1537,8 @@ class StudioPage(QWidget):
         return missing
 
     def save_project_to_path(self, path: Path) -> Path:
-        self._sync_subtitle_params()
-        self._sync_audio_track_params()
+        self._sync_subtitle_params(trigger_preview=False)
+        self._sync_audio_track_params(trigger_preview=False)
         saved = save_project(self.project, path)
         self._current_project_path = saved
         self._lbl_status.setText(S.STATUS_COMPLETED.format(path=saved))
@@ -1556,8 +1624,20 @@ class StudioPage(QWidget):
         self.project.settings.resolution = [w, h]
         self._btn_export.setText(S.STU_BTN_EXPORT_VIDEO_FMT.format(res=preset))
 
+    def _on_fill_mode_changed(self, _index: int) -> None:
+        mode = str(self.combo_fill_mode.currentData() or "contain")
+        if self.project.settings.fill_mode != mode:
+            self.project.settings.fill_mode = mode
+            self._scene_dirty = True
+            self._schedule_auto_preview()
+
     def _on_pick_bg_color(self) -> None:
-        col = QColorDialog.getColor(QColor(self.project.settings.background_color), self, S.STU_BTN_BG_COLOR)
+        col = QColorDialog.getColor(
+            QColor(self.project.settings.background_color),
+            self,
+            S.STU_BTN_BG_COLOR,
+            QColorDialog.ColorDialogOption.DontUseNativeDialog,
+        )
         if col.isValid():
             hex_c = col.name().upper()
             self.project.settings.background_color = hex_c
@@ -1599,6 +1679,63 @@ class StudioPage(QWidget):
             self._scene_dirty = True
             self._refresh_visual_table(select_row=min(row, len(clips) - 1))
             self._schedule_auto_preview()
+
+    def delete_selected_pool_items(self) -> int:
+        """Medyam havuzundan seçili medya(lar)ı siler ve zaman çizelgesindeki tüm karşılıklarını da kaldırır."""
+        selected = self._tl_media_list.selectedItems()
+        if not selected:
+            cur = self._tl_media_list.currentItem()
+            if cur is not None:
+                selected = [cur]
+        if not selected:
+            return 0
+
+        targets = [
+            (str(it.data(Qt.ItemDataRole.UserRole) or ""), str(it.data(Qt.ItemDataRole.UserRole + 1) or ""))
+            for it in selected
+        ]
+        target_keys = {k for k, _t in targets if k}
+        target_pairs = {(k, t) for k, t in targets if k}
+        if not target_keys:
+            return 0
+
+        before_len = len(self._media_pool)
+        self._media_pool = [
+            entry
+            for entry in self._media_pool
+            if (entry.get("key", ""), entry.get("type", "")) not in target_pairs
+        ]
+        removed_count = before_len - len(self._media_pool)
+
+        # Zaman çizelgesindeki ilgili görsel/video/sahne kliplerini kaldır
+        self.project.tracks.visual = [
+            clip
+            for clip in self.project.tracks.visual
+            if (a := self.project.get_asset(clip.asset_id)) is None or a.path not in target_keys
+        ]
+        # İlgili müzik ve altyazıyı da kaldır
+        if any(t == "audio" for _k, t in targets):
+            self.project.tracks.audio = [
+                ac
+                for ac in self.project.tracks.audio
+                if (a := self.project.get_asset(ac.asset_id)) is None or a.path not in target_keys
+            ]
+            if not self.project.tracks.audio:
+                self._music_total_duration = 0.0
+        if any(t == "subtitle" for _k, t in targets):
+            self.project.tracks.subtitle = [
+                sc
+                for sc in self.project.tracks.subtitle
+                if (a := self.project.get_asset(sc.asset_id)) is None or a.path not in target_keys
+            ]
+
+        self._scene_dirty = True
+        self._refresh_media_pool_widget()
+        self._refresh_audio_view()
+        self._refresh_subtitle_view()
+        self._refresh_visual_table(select_row=min(0, len(self.project.tracks.visual) - 1))
+        self._schedule_auto_preview()
+        return removed_count
 
     def toggle_selected_visual_mute(self) -> None:
         """Seçili görsel/video klibin sesini açar veya kapatır (🔇 ⇄ 🔊)."""
@@ -1711,7 +1848,7 @@ class StudioPage(QWidget):
         self._refresh_visual_table(select_row=self.visual_table.currentRow())
         self._schedule_auto_preview()
 
-    def _sync_audio_track_params(self, *_args) -> None:
+    def _sync_audio_track_params(self, *_args, trigger_preview: bool = True) -> None:
         if self.project.tracks.audio:
             ac = self.project.tracks.audio[0]
             new_trim = round(self.spin_music_trim.value(), 2)
@@ -1719,8 +1856,9 @@ class StudioPage(QWidget):
             if ac.trim_in != new_trim or ac.volume != new_vol:
                 ac.trim_in = new_trim
                 ac.volume = new_vol
-                self._scene_dirty = True
-                self._schedule_auto_preview()
+                if trigger_preview:
+                    self._scene_dirty = True
+                    self._schedule_auto_preview()
 
     def _on_select_subtitle_dialog(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.STU_BTN_SELECT_SUB, "", S.SUB_FILE_FILTER)
@@ -1736,12 +1874,13 @@ class StudioPage(QWidget):
         )
         self._schedule_auto_preview()
 
-    def _sync_subtitle_params(self, *_args) -> None:
+    def _sync_subtitle_params(self, *_args, trigger_preview: bool = True) -> None:
         self.project.subtitle_styles = [self.style_widget.current_style()]
         if self.project.tracks.subtitle:
             self.project.tracks.subtitle[0].offset = round(self.spin_sub_offset.value(), 2)
-            self._scene_dirty = True
-            self._schedule_auto_preview()
+            if trigger_preview:
+                self._scene_dirty = True
+                self._schedule_auto_preview()
 
     def _on_save_project_dialog(self) -> None:
         ensure_runtime_dirs()
@@ -1799,17 +1938,23 @@ class StudioPage(QWidget):
             )
             return
         self._pending_auto_play = auto_play
-        self._sync_subtitle_params()
-        self._sync_audio_track_params()
+        self._sync_subtitle_params(trigger_preview=False)
+        self._sync_audio_track_params(trigger_preview=False)
         proj = self.project
         fonts = self.style_widget.custom_font_files()
+        prev_h = int(self.combo_preview_quality.currentData() or 360)
         self._is_preview_job = True
         tot_est = max(self.project.total_visual_duration(), self._music_total_duration, 1.0)
         self._last_preview_duration = min(tot_est, max_seconds) if max_seconds is not None else tot_est
         self._run_job(
             lambda p, c: render_studio_preview(
-                proj, output_path, max_preview_seconds=max_seconds, extra_fonts=fonts,
-                progress_callback=p, cancel_check=c,
+                proj,
+                output_path,
+                max_preview_seconds=max_seconds,
+                extra_fonts=fonts,
+                progress_callback=p,
+                cancel_check=c,
+                preview_height=prev_h,
             )
         )
 
@@ -1835,8 +1980,8 @@ class StudioPage(QWidget):
             self._active_job.request_cancel()
             self._active_job.wait(2500)
         self._pending_preview_restart = False
-        self._sync_subtitle_params()
-        self._sync_audio_track_params()
+        self._sync_subtitle_params(trigger_preview=False)
+        self._sync_audio_track_params(trigger_preview=False)
         proj = self.project
         fonts = self.style_widget.custom_font_files()
         self._is_preview_job = False
@@ -1847,33 +1992,39 @@ class StudioPage(QWidget):
         )
 
     def _format_eta(self, pct: int) -> str:
+        elapsed = max(0.0, time.monotonic() - self._job_start_ts)
         if pct <= 0:
-            return "Hazırlanıyor..."
-        elapsed = max(0.1, time.monotonic() - self._job_start_ts)
-        if pct < 100 and elapsed >= 1.0:
+            return f"Hazırlanıyor... ({int(round(elapsed))} sn)"
+        if pct < 100 and elapsed >= 1.5:
             eta_sec = max(1, int(round(elapsed * (100 - pct) / pct)))
             if eta_sec >= 60:
                 mins, rem = divmod(eta_sec, 60)
-                return f"Tahmini kalan: ~{mins} dk {rem:02d} sn"
-            return f"Tahmini kalan: ~{eta_sec} sn"
+                return f"Tahmini kalan: ~{mins} dk {rem:02d} sn (Geçen: {int(round(elapsed))} sn)"
+            return f"Tahmini kalan: ~{eta_sec} sn (Geçen: {int(round(elapsed))} sn)"
         return f"Geçen: {int(round(elapsed))} sn"
+
+    def _on_job_tick(self) -> None:
+        if self._active_job is not None:
+            self._on_job_progress(self._current_job_pct)
+        else:
+            self._job_tick_timer.stop()
 
     def _on_job_progress(self, pct: int) -> None:
         self._current_job_pct = pct
         eta_txt = self._format_eta(pct)
         self._progress.setValue(pct)
-        self._progress.setFormat(f"%{pct}  —  {eta_txt}" if pct > 0 else "Hazırlanıyor... %0")
+        self._progress.setFormat(f"%{pct}  —  {eta_txt}")
         if not self._is_preview_job:
             self._lbl_status.setText(S.STU_EXPORT_LOCKED_HINT.format(pct=pct, eta=eta_txt))
         else:
             self._lbl_status.setText(f"⏳ Sahne önizlemesi güncelleniyor... %{pct} ({eta_txt})")
 
     def _run_job(self, task_fn) -> None:
-        if self._is_preview_job:
-            self._player.stop()
+        # Mevcut yüklü önizlemeyi siyah ekrana düşürüp yanıp söndürme: yeni önizleme hazır olunca değiştirilir.
         self._job_start_ts = time.monotonic()
         self._current_job_pct = 0
         self._set_busy(True)
+        self._job_tick_timer.start()
         job = BackgroundJob(task_fn, self)
         job.progress_changed.connect(self._on_job_progress)
         job.completed.connect(self._on_job_completed)
@@ -1888,6 +2039,7 @@ class StudioPage(QWidget):
             self._active_job.request_cancel()
 
     def _on_job_completed(self, result_path: object) -> None:
+        self._job_tick_timer.stop()
         self._active_job = None
         self._set_busy(False)
         if isinstance(result_path, Path):
@@ -1914,6 +2066,7 @@ class StudioPage(QWidget):
                 )
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._job_tick_timer.stop()
         self._active_job = None
         self._pending_preview_restart = False
         self._set_busy(False)
@@ -1921,6 +2074,7 @@ class StudioPage(QWidget):
         QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
 
     def _on_job_cancelled(self) -> None:
+        self._job_tick_timer.stop()
         self._active_job = None
         self._set_busy(False)
         self._progress.setValue(0)
@@ -1937,6 +2091,11 @@ class StudioPage(QWidget):
                 self.combo_res.setCurrentText(preset)
                 self._btn_export.setText(S.STU_BTN_EXPORT_VIDEO_FMT.format(res=preset))
                 break
+        fill_idx = self.combo_fill_mode.findData(getattr(self.project.settings, "fill_mode", "contain"))
+        if fill_idx >= 0:
+            self.combo_fill_mode.blockSignals(True)
+            self.combo_fill_mode.setCurrentIndex(fill_idx)
+            self.combo_fill_mode.blockSignals(False)
         self.btn_bg_color.setText(f"{S.STU_BTN_BG_COLOR} ({self.project.settings.background_color})")
         if self.project.subtitle_styles:
             self.style_widget.apply_style(self.project.subtitle_styles[0])
@@ -2030,8 +2189,12 @@ class StudioPage(QWidget):
             )
         else:
             self.lbl_music_info.setText(S.STU_NO_MUSIC)
+        self.spin_music_trim.blockSignals(True)
+        self.spin_music_vol.blockSignals(True)
         self.spin_music_trim.setValue(ac.trim_in)
         self.spin_music_vol.setValue(ac.volume)
+        self.spin_music_trim.blockSignals(False)
+        self.spin_music_vol.blockSignals(False)
 
     def _refresh_subtitle_view(self) -> None:
         if not self.project.tracks.subtitle:
@@ -2041,7 +2204,9 @@ class StudioPage(QWidget):
         asset = self.project.get_asset(sc.asset_id)
         name = Path(asset.path).name if asset else sc.asset_id
         self.lbl_sub_info.setText(f"Altyazı: {name}")
+        self.spin_sub_offset.blockSignals(True)
         self.spin_sub_offset.setValue(sc.offset)
+        self.spin_sub_offset.blockSignals(False)
 
     def _set_busy(self, busy: bool) -> None:
         self._btn_preview_full.setEnabled(not busy)
@@ -2056,6 +2221,8 @@ class StudioPage(QWidget):
         self.btn_reset_proj.setEnabled(not lock_edits)
         self.btn_open_proj.setEnabled(not lock_edits)
         self.combo_res.setEnabled(not lock_edits)
+        self.combo_fill_mode.setEnabled(not lock_edits)
+        self.combo_preview_quality.setEnabled(not busy)
         self.btn_bg_color.setEnabled(not lock_edits)
 
         if busy:

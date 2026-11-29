@@ -10,10 +10,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QKeyEvent, QMouseEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QResizeEvent
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -56,6 +57,116 @@ class _InteractiveVideoWidget(QVideoWidget):
             event.accept()
             return
         super().keyPressEvent(event)
+
+
+class _JumpableSlider(QSlider):
+    """Tıklanan yere doğrudan atlayan ve sürüklerken titremeyen kaydırma çubuğu."""
+
+    scrubbed = Signal(int)
+
+    def __init__(self, orientation: Qt.Orientation, parent: QWidget | None = None) -> None:
+        super().__init__(orientation, parent)
+        self.setPageStep(0)
+        self.setSingleStep(100)
+        self.setMinimumWidth(100)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(
+            """
+            QSlider::groove:horizontal {
+                background: #1e293b;
+                height: 8px;
+                border-radius: 4px;
+            }
+            QSlider::sub-page:horizontal {
+                background: #38bdf8;
+                border-radius: 4px;
+            }
+            QSlider::handle:horizontal {
+                background: #f8fafc;
+                border: 2px solid #38bdf8;
+                width: 16px;
+                height: 16px;
+                margin: -4px 0px;
+                border-radius: 8px;
+            }
+            QSlider::handle:horizontal:hover {
+                background: #bae6fd;
+            }
+            """
+        )
+
+    def _pos_to_val(self, x_px: float) -> int:
+        if self.maximum() <= self.minimum():
+            return self.minimum()
+        w = float(self.width())
+        if w > 24.0:
+            rel = max(0.0, min(1.0, (x_px - 8.0) / (w - 16.0)))
+        else:
+            rel = max(0.0, min(1.0, x_px / max(1.0, w)))
+        val = int(round(self.minimum() + rel * (self.maximum() - self.minimum())))
+        return max(self.minimum(), min(self.maximum(), val))
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            val = self._pos_to_val(event.position().x())
+            self.setSliderDown(True)
+            self.setValue(val)
+            self.sliderPressed.emit()
+            self.sliderMoved.emit(val)
+            self.scrubbed.emit(val)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self.isSliderDown() and self.isEnabled():
+            val = self._pos_to_val(event.position().x())
+            self.setValue(val)
+            self.sliderMoved.emit(val)
+            self.scrubbed.emit(val)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.isSliderDown():
+            val = self._pos_to_val(event.position().x())
+            self.setValue(val)
+            self.setSliderDown(False)
+            self.sliderReleased.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class _Aspect16x9VideoFrame(QFrame):
+    """Video yüzeyini mevcut alana 16:9 oranında ortalayarak sahte siyah kenarlıkları azaltır."""
+
+    def __init__(self, video_widget: QWidget, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._video = video_widget
+        self._video.setParent(self)
+        self.setMinimumHeight(140)
+        self.setStyleSheet("background-color: #0b1120; border: 1px solid #1e293b; border-radius: 6px;")
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_video()
+
+    def _fit_video(self) -> None:
+        if self._video.parent() is not self:
+            return
+        pad = 2
+        avail_w = max(16, self.width() - pad * 2)
+        avail_h = max(16, self.height() - pad * 2)
+        target_w = avail_w
+        target_h = int(round(target_w * 9.0 / 16.0))
+        if target_h > avail_h:
+            target_h = avail_h
+            target_w = int(round(target_h * 16.0 / 9.0))
+        x = (self.width() - target_w) // 2
+        y = (self.height() - target_h) // 2
+        self._video.setGeometry(x, y, target_w, target_h)
 
 
 class _FullscreenVideoHost(QWidget):
@@ -113,16 +224,17 @@ class MediaPlayerWidget(QWidget):
         self._main_layout.setContentsMargins(0, 0, 0, 0)
         self._main_layout.setSpacing(4)
 
+        self._video_frame: _Aspect16x9VideoFrame | None = None
         self._video_widget: _InteractiveVideoWidget | None = None
         self._btn_fullscreen: QPushButton | None = None
         if show_video:
             self._video_widget = _InteractiveVideoWidget(self)
-            self._video_widget.setMinimumHeight(140)
-            self._video_widget.setStyleSheet("background-color: #090d16; border-radius: 6px;")
+            self._video_widget.setStyleSheet("background-color: #000000;")
             self._video_widget.toggle_fullscreen_requested.connect(self.toggle_fullscreen)
             self._video_widget.exit_fullscreen_requested.connect(lambda: self.set_fullscreen(False))
             self._player.setVideoOutput(self._video_widget)
-            self._main_layout.addWidget(self._video_widget, stretch=1)
+            self._video_frame = _Aspect16x9VideoFrame(self._video_widget, self)
+            self._main_layout.addWidget(self._video_frame, stretch=1)
 
         self._controls_bar = QWidget(self)
         controls = QHBoxLayout(self._controls_bar)
@@ -132,7 +244,7 @@ class MediaPlayerWidget(QWidget):
         self._btn_play.setEnabled(False)
         self._btn_stop.setEnabled(False)
 
-        self._slider = QSlider(Qt.Orientation.Horizontal, self)
+        self._slider = _JumpableSlider(Qt.Orientation.Horizontal, self)
         self._slider.setRange(0, 0)
         self._slider.setEnabled(False)
 
@@ -223,7 +335,11 @@ class MediaPlayerWidget(QWidget):
             return
         self._is_fullscreen = False
         if self._video_widget is not None:
-            self._main_layout.insertWidget(0, self._video_widget, stretch=1)
+            if self._video_frame is not None:
+                self._video_widget.setParent(self._video_frame)
+                self._video_frame._fit_video()
+            else:
+                self._main_layout.insertWidget(0, self._video_widget, stretch=1)
             self._video_widget.show()
         self._main_layout.addWidget(self._controls_bar)
         self._controls_bar.show()
@@ -307,7 +423,7 @@ class MediaPlayerWidget(QWidget):
             self._player.setPosition(self._bound_start_ms)
             pos_ms = self._bound_start_ms
 
-        if not self._slider_dragging:
+        if not self._slider_dragging and not self._slider.isSliderDown():
             self._slider.setValue(pos_ms)
         self._update_time_label(pos_ms)
         self.position_seconds_changed.emit(pos_ms / 1000.0)
@@ -334,6 +450,8 @@ class MediaPlayerWidget(QWidget):
         if clamped != pos_ms:
             self._slider.setValue(clamped)
         self._update_time_label(clamped)
+        self._player.setPosition(clamped)
+        self.position_seconds_changed.emit(clamped / 1000.0)
 
     def _update_time_label(self, pos_ms: int) -> None:
         cur_txt = format_mmss_ms(pos_ms / 1000.0)

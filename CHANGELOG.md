@@ -1,5 +1,14 @@
 # Değişiklik Günlüğü
 
+## Faz 9 — Altyazı Stili / Konteyner Kalıcılığı, Zaman Çizelgesi 1:1 xfade Uyumu, Pürüzsüz Oynatıcı Çubuğu ve Havuz Silme (TAMAM, 2026-11-30, etiket: `faz-9-tamam`)
+
+- `formats/ass.py` ve `ui/widgets/subtitle_style_widget.py`: Klasik varsayılanlar (`Noto Sans`, `54 pt`, `#FFFFFF`, `outline_width=0`, `bottom`, `margin_v=60`) ayarlandı; **"↺ Varsayılana Dön"** ("Evet / Hayır" onaylı) düğmesi eklendi. `QSpinBox` kutularında `keyboardTracking=False` ve `margin_v` aralığı `0..400` yapılarak `5 px` + Enter girişlerinin geri atlaması engellendi; `QColorDialog` `DontUseNativeDialog` + canlı renk rozetleriyle Windows'ta koyu renk seçiminin `#000000`'a dönme hatası çözüldü; kutu rengi seçilince `Yazı Arkası Dikdörtgen Kutusu (Konteyner)` otomatik etkinleşir.
+- `ui/widgets/studio_timeline_widget.py`: Görsel kliplerin zaman çizelgesi konumları ve toplam süre FFmpeg `xfade` geçiş bindirme düşümleriyle (`total_visual_duration()`) birebir hizalandı; böylece oynatma imleci (`playhead`) ile ekrandaki klip her saniyede tam uyumlu hale geldi.
+- `ui/widgets/media_player_widget.py`: `_JumpableSlider` (tıkla-atla, `pageStep=0`, sürükleme sırasında titremesiz takip) ve gömülü `16:9` merkez video çerçevesi (`_Aspect16x9VideoFrame`) eklendi.
+- `ui/pages/studio_page.py` ve `modules/studio_export.py`: `start_preview_job` içindeki `_sync_subtitle_params(trigger_preview=False)` sonsuz kendini-iptal döngüsü ve önizleme yenilemedeki siyah ekran yanıp sönmesi giderildi; Stage 1 önbellekten geldiğinde ilerleme doğrudan `%0 → %100` akar; `1 sn` canlı zamanlayıcı (`_job_tick_timer`), NVENC destekli hızlı GPU önizleme, `360p / 480p / 720p` önizleme kalitesi seçicisi, `Tam Sığdır / Kenarsız Doldur (cover)` modu ve `📁 Medyam` havuzundan çoklu seçimli **`🗑 Havuzdan Sil`** (hem havuzdan hem zaman çizelgesinden kaldırır) eklendi.
+- `ui/main_window.py`, `ui/pages/ai_settings_dialog.py` ve `ui/pages/lyrics_sync_page.py`: Üst çubuğa **`ℹ API Nerede Kullanılır?`**, Ayarlara ve Söz Zamanlama sayfasına Gemini API kotasının yalnızca nerede harcandığını ve Stüdyo/Kesicilerin %100 yerel ücretsiz çalıştığını gösteren açıklamalar eklendi.
+- `tests/test_phase9_features.py`: Faz 0–9 tüm sistem regresyon testleri (**44/44 test geçti**).
+
 ## Faz 8 — Oturum Render Önbelleği, Gezinti Yığını, Proje Yönetimi ve Akıllı İşlem UX (TAMAM, 2026-11-29, etiket: `faz-8-tamam`)
 
 - `modules/studio_export.py`: İki aşamalı **oturum içi akıllı render önbelleği** (`STUDIO_CACHE_DIR`) eklendi; yalnızca altyazı/stil/ofset değiştiğinde görsel+geçiş+müzik temel katmanı (`base_<sig>.mp4`) baştan işlenmeden önbellekten alınarak yalnızca güncel altyazı basılır. Önbellek proje sıfırlandığında ve uygulama kapatıldığında (`MainWindow.closeEvent`) otomatik temizlenir.

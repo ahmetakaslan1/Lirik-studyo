@@ -6,10 +6,11 @@ konum (alt/orta/üst) ve yumuşak giriş-çıkış (fade) ayarlarını arayüzde
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSlider,
     QSpinBox,
@@ -65,7 +67,8 @@ class SubtitleStyleWidget(QGroupBox):
         row1b.addWidget(QLabel(S.SUB_LBL_FONT_SIZE, self))
         self.spin_font_size = QSpinBox(self)
         self.spin_font_size.setRange(14, 140)
-        self.spin_font_size.setValue(48)
+        self.spin_font_size.setValue(54)
+        self.spin_font_size.setKeyboardTracking(False)
         row1b.addWidget(self.spin_font_size)
 
         row1b.addWidget(QLabel(S.SUB_LBL_POSITION, self))
@@ -77,8 +80,9 @@ class SubtitleStyleWidget(QGroupBox):
 
         row1b.addWidget(QLabel(S.SUB_LBL_MARGIN_V, self))
         self.spin_margin_v = QSpinBox(self)
-        self.spin_margin_v.setRange(10, 400)
+        self.spin_margin_v.setRange(0, 400)
         self.spin_margin_v.setValue(60)
+        self.spin_margin_v.setKeyboardTracking(False)
         row1b.addWidget(self.spin_margin_v)
         row1b.addStretch(1)
         layout.addLayout(row1b)
@@ -97,7 +101,8 @@ class SubtitleStyleWidget(QGroupBox):
         row2b.addWidget(QLabel(S.SUB_LBL_OUTLINE_WIDTH, self))
         self.spin_outline_width = QSpinBox(self)
         self.spin_outline_width.setRange(0, 12)
-        self.spin_outline_width.setValue(2)
+        self.spin_outline_width.setValue(0)
+        self.spin_outline_width.setKeyboardTracking(False)
         row2b.addWidget(self.spin_outline_width)
 
         row2b.addSpacing(8)
@@ -105,11 +110,12 @@ class SubtitleStyleWidget(QGroupBox):
         self.spin_shadow = QSpinBox(self)
         self.spin_shadow.setRange(0, 10)
         self.spin_shadow.setValue(0)
+        self.spin_shadow.setKeyboardTracking(False)
         row2b.addWidget(self.spin_shadow)
         row2b.addStretch(1)
         layout.addLayout(row2b)
 
-        # 5. Satır: Arka plan kutusu, Kutu rengi, Saydamlık
+        # 5. Satır: Arka plan kutusu (konteyner), Kutu rengi, Görünürlük
         row3 = QHBoxLayout()
         self.chk_box = QCheckBox(S.SUB_CHK_BOX, self)
         row3.addWidget(self.chk_box)
@@ -131,13 +137,14 @@ class SubtitleStyleWidget(QGroupBox):
         row3b.addStretch(1)
         layout.addLayout(row3b)
 
-        # 6. Satır: Fade-in / Fade-out
+        # 6. Satır: Fade-in / Fade-out + Varsayılana Dön
         row4 = QHBoxLayout()
         row4.addWidget(QLabel(S.SUB_LBL_FADE_IN, self))
         self.spin_fade_in = QSpinBox(self)
         self.spin_fade_in.setRange(0, 3000)
         self.spin_fade_in.setSingleStep(50)
         self.spin_fade_in.setValue(200)
+        self.spin_fade_in.setKeyboardTracking(False)
         row4.addWidget(self.spin_fade_in)
 
         row4.addWidget(QLabel(S.SUB_LBL_FADE_OUT, self))
@@ -145,8 +152,14 @@ class SubtitleStyleWidget(QGroupBox):
         self.spin_fade_out.setRange(0, 3000)
         self.spin_fade_out.setSingleStep(50)
         self.spin_fade_out.setValue(200)
+        self.spin_fade_out.setKeyboardTracking(False)
         row4.addWidget(self.spin_fade_out)
+
         row4.addStretch(1)
+        self.btn_reset_default = QPushButton(S.SUB_BTN_RESET_DEFAULT, self)
+        self.btn_reset_default.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+        self.btn_reset_default.clicked.connect(lambda: self.reset_to_defaults())
+        row4.addWidget(self.btn_reset_default)
         layout.addLayout(row4)
 
         self._update_color_swatches()
@@ -196,28 +209,67 @@ class SubtitleStyleWidget(QGroupBox):
 
     def apply_style(self, style: SubtitleStyle) -> None:
         """Verilen `SubtitleStyle` nesnesini arayüz kontrollerine yükler."""
-        idx_font = self.combo_font.findText(style.font_family)
-        if idx_font >= 0:
-            self.combo_font.setCurrentIndex(idx_font)
-        else:
-            self.combo_font.addItem(style.font_family)
-            self.combo_font.setCurrentText(style.font_family)
+        controls = (
+            self.combo_font,
+            self.spin_font_size,
+            self.spin_outline_width,
+            self.spin_shadow,
+            self.chk_box,
+            self.slider_box_opacity,
+            self.combo_position,
+            self.spin_margin_v,
+            self.spin_fade_in,
+            self.spin_fade_out,
+        )
+        for ctrl in controls:
+            ctrl.blockSignals(True)
+        try:
+            idx_font = self.combo_font.findText(style.font_family)
+            if idx_font >= 0:
+                self.combo_font.setCurrentIndex(idx_font)
+            else:
+                self.combo_font.addItem(style.font_family)
+                self.combo_font.setCurrentText(style.font_family)
 
-        self.spin_font_size.setValue(style.font_size)
-        self._primary_color = style.primary_color
-        self._outline_color = style.outline_color
-        self.spin_outline_width.setValue(style.outline_width)
-        self.spin_shadow.setValue(style.shadow)
-        self.chk_box.setChecked(style.box_enabled)
-        self._box_rgb, opacity_pct = extract_box_rgb_and_opacity(style.box_color)
-        self.slider_box_opacity.setValue(opacity_pct)
-        idx_pos = self.combo_position.findData(style.position)
-        if idx_pos >= 0:
-            self.combo_position.setCurrentIndex(idx_pos)
-        self.spin_margin_v.setValue(style.margin_v)
-        self.spin_fade_in.setValue(style.fade_in_ms)
-        self.spin_fade_out.setValue(style.fade_out_ms)
-        self._update_color_swatches()
+            self.spin_font_size.setValue(style.font_size)
+            self._primary_color = style.primary_color
+            self._outline_color = style.outline_color
+            self.spin_outline_width.setValue(style.outline_width)
+            self.spin_shadow.setValue(style.shadow)
+            self.chk_box.setChecked(style.box_enabled)
+            self._box_rgb, opacity_pct = extract_box_rgb_and_opacity(style.box_color)
+            self.slider_box_opacity.setValue(opacity_pct)
+            self.lbl_box_opacity_val.setText(f"{opacity_pct}%")
+            idx_pos = self.combo_position.findData(style.position)
+            if idx_pos >= 0:
+                self.combo_position.setCurrentIndex(idx_pos)
+            self.spin_margin_v.setValue(style.margin_v)
+            self.spin_fade_in.setValue(style.fade_in_ms)
+            self.spin_fade_out.setValue(style.fade_out_ms)
+            self._update_color_swatches()
+        finally:
+            for ctrl in controls:
+                ctrl.blockSignals(False)
+
+    def _ask_reset_confirmation(self) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(S.SUB_CONFIRM_RESET_TITLE)
+        box.setText(S.SUB_CONFIRM_RESET_MSG)
+        btn_yes = box.addButton(S.SC_BTN_YES, QMessageBox.ButtonRole.YesRole)
+        btn_no = box.addButton(S.SC_BTN_NO, QMessageBox.ButtonRole.NoRole)
+        box.setDefaultButton(btn_no)
+        box.exec()
+        return box.clickedButton() == btn_yes
+
+    def reset_to_defaults(self, confirm_callback: Callable[[], bool] | None = None) -> bool:
+        """Onay alındığında altyazı stilini klasik varsayılan değerlere döndürür."""
+        checker = confirm_callback or self._ask_reset_confirmation
+        if not checker():
+            return False
+        self.apply_style(SubtitleStyle())
+        self.style_changed.emit()
+        return True
 
     def _on_add_custom_font(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.SUB_BTN_ADD_FONT, "", S.SUB_FONT_FILTER)
@@ -231,24 +283,41 @@ class SubtitleStyleWidget(QGroupBox):
         self.combo_font.addItems(families)
         self.combo_font.setCurrentText(families[-1])
 
+    def _pick_color_dialog(self, initial_hex: str, title: str) -> QColor:
+        """Windows yerel renk penceresinin #000000'da parlaklığı 0 kilitlemesini önlemek için Qt renk seçici açar."""
+        return QColorDialog.getColor(
+            QColor(initial_hex),
+            self,
+            title,
+            QColorDialog.ColorDialogOption.DontUseNativeDialog,
+        )
+
     def _pick_primary_color(self) -> None:
-        col = QColorDialog.getColor(QColor(self._primary_color), self, S.SUB_BTN_PRIMARY_COLOR)
+        col = self._pick_color_dialog(self._primary_color, S.SUB_BTN_PRIMARY_COLOR)
         if col.isValid():
             self._primary_color = col.name().upper()
             self._update_color_swatches()
             self.style_changed.emit()
 
     def _pick_outline_color(self) -> None:
-        col = QColorDialog.getColor(QColor(self._outline_color), self, S.SUB_BTN_OUTLINE_COLOR)
+        col = self._pick_color_dialog(self._outline_color, S.SUB_BTN_OUTLINE_COLOR)
         if col.isValid():
             self._outline_color = col.name().upper()
+            if self.spin_outline_width.value() == 0:
+                self.spin_outline_width.blockSignals(True)
+                self.spin_outline_width.setValue(2)
+                self.spin_outline_width.blockSignals(False)
             self._update_color_swatches()
             self.style_changed.emit()
 
     def _pick_box_color(self) -> None:
-        col = QColorDialog.getColor(QColor(self._box_rgb), self, S.SUB_BTN_BOX_COLOR)
+        col = self._pick_color_dialog(self._box_rgb, S.SUB_BTN_BOX_COLOR)
         if col.isValid():
             self._box_rgb = col.name().upper()
+            if not self.chk_box.isChecked():
+                self.chk_box.blockSignals(True)
+                self.chk_box.setChecked(True)
+                self.chk_box.blockSignals(False)
             self._update_color_swatches()
             self.style_changed.emit()
 
@@ -256,7 +325,16 @@ class SubtitleStyleWidget(QGroupBox):
         self.lbl_box_opacity_val.setText(f"{value}%")
         self.style_changed.emit()
 
+    @staticmethod
+    def _swatch_icon(hex_color: str) -> QIcon:
+        pix = QPixmap(14, 14)
+        pix.fill(QColor(hex_color))
+        return QIcon(pix)
+
     def _update_color_swatches(self) -> None:
+        self.btn_primary_color.setIcon(self._swatch_icon(self._primary_color))
         self.btn_primary_color.setText(f"{S.SUB_BTN_PRIMARY_COLOR} ({self._primary_color})")
+        self.btn_outline_color.setIcon(self._swatch_icon(self._outline_color))
         self.btn_outline_color.setText(f"{S.SUB_BTN_OUTLINE_COLOR} ({self._outline_color})")
+        self.btn_box_color.setIcon(self._swatch_icon(self._box_rgb))
         self.btn_box_color.setText(f"{S.SUB_BTN_BOX_COLOR} ({self._box_rgb})")
