@@ -255,6 +255,18 @@ LYR_LANG_OPTIONS = (
 )
 LYR_BTN_ALIGN_AI = "🤖 Elindeki Sözleri Saniyeye Oturt (Yapay Zeka)"
 LYR_BTN_TRANSCRIBE_AI = "✨ Şarkıdan Söz + Dakika/Saniye Tahmin Et (Yapay Zeka)"
+LYR_CHK_TWO_PASS = "🎯 2 Aşamalı Hassas Zamanlama (Önce Söz → Sonra Hizala — 2 API Çağrısı)"
+LYR_CHK_TWO_PASS_TIP = (
+    "İşaretlenirse yapay zeka 1. adımda sözleri çıkarır, 2. adımda yalnızca başlangıç/bitiş "
+    "saniyelerine odaklanarak tekrar hizalar (daha hassas zamanlama, ancak 2 API kotası kullanır)."
+)
+LYR_BTN_EXPAND_POPOUT = "⛶ Geniş Pencerede Gör / Düzenle"
+LYR_POPOUT_TITLE = "Geniş Söz & Zamanlama Düzenleyici — Lirik Stüdyo"
+LYR_POPOUT_HINT = (
+    "Burada hem yapay zeka taslak metnini hem de tüm zamanlanmış söz satırlarını tam pencerede rahatça "
+    "düzenleyebilirsiniz. Pencereyi büyütebilir, küçültebilir veya kapattığınızda değişiklikler anında ana ekrana geçer."
+)
+LYR_BTN_POPOUT_CLOSE = "✔ Düzenlemeyi Bitir ve Ana Ekrana Dön"
 LYR_DRAFT_GROUP_TITLE = "Yapay Zekanın Bulduğu Taslak Sözler ve İnceleme Alanı"
 LYR_DRAFT_WARNING = (
     "⚠ Dikkat: Yapay zekânın sesten tahmini %100 doğruluk garanti etmez; yanlış duyulan kelimeler veya "
@@ -281,6 +293,8 @@ LYR_BTN_SHIFT_P01 = "+0.1 sn"
 LYR_BTN_SHIFT_P05 = "+0.5 sn"
 LYR_LBL_BULK_SHIFT = "Seçili Satırdan İtibaren Toplu Kaydır (sn):"
 LYR_BTN_BULK_APPLY = "Toplu Kaydır"
+LYR_BTN_SHIFT_ALL_M10 = "⏪ Tümünü −1.0 sn"
+LYR_BTN_SHIFT_ALL_P10 = "⏩ Tümünü +1.0 sn"
 LYR_BTN_APPLY_MANUAL_TIMES = "Kutudaki Zamanları Satıra Uygula"
 
 LYR_LBL_EXPORT_FMT = "İndirme Biçimi:"

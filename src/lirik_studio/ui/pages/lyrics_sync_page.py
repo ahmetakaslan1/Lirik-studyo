@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QGroupBox,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -51,6 +53,7 @@ from lirik_studio.modules.lyrics_sync import (
     validate_aligned_lines,
 )
 from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.job_progress_helper import JobProgressHelper
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
 from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
 
@@ -59,6 +62,162 @@ def _fmt_table_time(sec: float | None) -> str:
     if sec is None:
         return "—"
     return f"{seconds_to_clock_text(sec)} ({sec:.2f} sn)"
+
+
+class _ExpandedLyricsDialog(QDialog):
+    """Taslak söz metnini ve zamanlı söz tablosunu büyük pencerede canlı senkron düzenleme diyaloğu."""
+
+    def __init__(self, page: LyricsSyncPage) -> None:
+        super().__init__(page)
+        self._page = page
+        self._syncing = False
+        self._row_to_lyric_index: list[int | None] = []
+
+        self.setWindowTitle(S.LYR_POPOUT_TITLE)
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.resize(1080, 680)
+        self.setMinimumSize(780, 480)
+        self.setStyleSheet(
+            "QDialog { background-color: #0f172a; color: #f8fafc; }"
+            "QTableWidget { background-color: #0b1120; color: #f8fafc; gridline-color: #1e293b; }"
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
+
+        hint = QLabel(S.LYR_POPOUT_HINT, self)
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #93c5fd; font-size: 12px;")
+        root.addWidget(hint)
+
+        splitter = QSplitter(Qt.Orientation.Vertical, self)
+
+        # Üst bölüm: Serbest Taslak Söz Editörü
+        draft_wrap = QWidget(splitter)
+        draft_layout = QVBoxLayout(draft_wrap)
+        draft_layout.setContentsMargins(0, 0, 0, 0)
+        draft_layout.setSpacing(6)
+        draft_hdr = QHBoxLayout()
+        lbl_draft = QLabel(S.LYR_DRAFT_GROUP_TITLE, draft_wrap)
+        lbl_draft.setStyleSheet("color: #fcd34d; font-weight: bold;")
+        self._btn_apply_draft = QPushButton(S.LYR_BTN_APPLY_DRAFT_TEXT, draft_wrap)
+        self._btn_apply_draft.setStyleSheet(
+            "background-color: #1d4ed8; color: #ffffff; font-weight: bold; padding: 5px 12px;"
+        )
+        draft_hdr.addWidget(lbl_draft)
+        draft_hdr.addStretch(1)
+        draft_hdr.addWidget(self._btn_apply_draft)
+        draft_layout.addLayout(draft_hdr)
+
+        self.draft_editor = QPlainTextEdit(draft_wrap)
+        self.draft_editor.setStyleSheet(
+            "background-color: #0b1120; color: #f8fafc; border: 1px solid #334155; "
+            "border-radius: 6px; padding: 8px; font-size: 13px;"
+        )
+        draft_layout.addWidget(self.draft_editor)
+
+        # Alt bölüm: Büyük Zamanlı Söz Tablosu
+        table_wrap = QWidget(splitter)
+        table_layout = QVBoxLayout(table_wrap)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(6)
+
+        self.table = QTableWidget(0, 5, table_wrap)
+        self.table.setHorizontalHeaderLabels(
+            [S.LYR_COL_NO, S.LYR_COL_START, S.LYR_COL_END, S.LYR_COL_TEXT, S.LYR_COL_STATUS]
+        )
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(
+            QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed
+        )
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        table_layout.addWidget(self.table)
+
+        splitter.addWidget(draft_wrap)
+        splitter.addWidget(table_wrap)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 5)
+        root.addWidget(splitter, stretch=1)
+
+        # Alt kontrol satırı: 1 tıkla tüm şarkıyı kaydır + kapat
+        bottom = QHBoxLayout()
+        self._btn_shift_m1 = QPushButton(S.LYR_BTN_SHIFT_ALL_M10, self)
+        self._btn_shift_p1 = QPushButton(S.LYR_BTN_SHIFT_ALL_P10, self)
+        self._btn_close = QPushButton(S.LYR_BTN_POPOUT_CLOSE, self)
+        self._btn_close.setStyleSheet(
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 7px 16px;"
+        )
+        bottom.addWidget(self._btn_shift_m1)
+        bottom.addWidget(self._btn_shift_p1)
+        bottom.addStretch(1)
+        bottom.addWidget(self._btn_close)
+        root.addLayout(bottom)
+
+        self.sync_from_page()
+
+        self._btn_apply_draft.clicked.connect(self._on_apply_draft)
+        self.table.cellChanged.connect(self._on_cell_changed)
+        self.table.cellClicked.connect(self._on_row_clicked)
+        self._btn_shift_m1.clicked.connect(lambda: self._on_shift_all(-1.0))
+        self._btn_shift_p1.clicked.connect(lambda: self._on_shift_all(1.0))
+        self._btn_close.clicked.connect(self.accept)
+
+    def sync_from_page(self) -> None:
+        """Ana sayfadan taslak metni ve tüm tablo satırlarını pop-out pencereye kopyalar."""
+        self._syncing = True
+        try:
+            self.draft_editor.setPlainText(self._page._txt_draft_editor.toPlainText())
+            self.table.setRowCount(0)
+            self._row_to_lyric_index = list(self._page._row_to_lyric_index)
+            src = self._page.table
+            for r in range(src.rowCount()):
+                self.table.insertRow(r)
+                for c in range(src.columnCount()):
+                    src_item = src.item(r, c)
+                    if src_item is None:
+                        continue
+                    cloned = QTableWidgetItem(src_item.text())
+                    cloned.setForeground(src_item.foreground())
+                    cloned.setTextAlignment(Qt.AlignmentFlag(src_item.textAlignment()))
+                    cloned.setFlags(src_item.flags())
+                    self.table.setItem(r, c, cloned)
+        finally:
+            self._syncing = False
+
+    def _on_apply_draft(self) -> None:
+        self._page._txt_draft_editor.setPlainText(self.draft_editor.toPlainText())
+        self._page.apply_draft_text_edits()
+        self.sync_from_page()
+
+    def _on_cell_changed(self, row: int, col: int) -> None:
+        if self._syncing or col != 3:
+            return
+        item = self.table.item(row, col)
+        if item is None:
+            return
+        src_item = self._page.table.item(row, col)
+        if src_item is not None and src_item.text() != item.text():
+            src_item.setText(item.text())
+            self.draft_editor.setPlainText(self._page._txt_draft_editor.toPlainText())
+
+    def _on_row_clicked(self, row: int, _col: int) -> None:
+        self._page._on_table_row_clicked(row, _col)
+
+    def _on_shift_all(self, delta_sec: float) -> None:
+        self._page.shift_all_lines(delta_sec)
+        self.sync_from_page()
 
 
 class LyricsSyncPage(QWidget):
@@ -141,6 +300,21 @@ class LyricsSyncPage(QWidget):
         ai_row.addStretch(1)
         root.addLayout(ai_row)
 
+        two_pass_row = QHBoxLayout()
+        self._chk_two_pass = QCheckBox(S.LYR_CHK_TWO_PASS, self)
+        self._chk_two_pass.setToolTip(S.LYR_CHK_TWO_PASS_TIP)
+        self._chk_two_pass.setStyleSheet("color: #cbd5e1; font-size: 12px;")
+        two_pass_row.addWidget(self._chk_two_pass)
+        two_pass_row.addStretch(1)
+
+        self._btn_expand_popout = QPushButton(S.LYR_BTN_EXPAND_POPOUT, self)
+        self._btn_expand_popout.setEnabled(False)
+        self._btn_expand_popout.setStyleSheet(
+            "background-color: #334155; color: #f8fafc; font-weight: bold; padding: 5px 12px;"
+        )
+        two_pass_row.addWidget(self._btn_expand_popout)
+        root.addLayout(two_pass_row)
+
         # 3. Medya oynatıcı
         self._player = MediaPlayerWidget(show_video=False, parent=self)
         root.addWidget(self._player)
@@ -202,12 +376,14 @@ class LyricsSyncPage(QWidget):
         self._lbl_status = QLabel(S.STATUS_READY, self)
         self._lbl_status.setStyleSheet("color: #94a3b8;")
         root.addWidget(self._lbl_status)
+        self._progress_helper = JobProgressHelper(self._progress, self._lbl_status, self)
 
         self._btn_select_txt.clicked.connect(self._on_select_txt)
         self._btn_clear_txt.clicked.connect(self.clear_lyrics_txt)
         self._btn_select_audio.clicked.connect(self._on_select_audio)
         self._chk_show_tags.toggled.connect(lambda _v: self._refresh_table())
         self._btn_align.clicked.connect(self._on_align_clicked)
+        self._btn_expand_popout.clicked.connect(self.open_expanded_dialog)
         self._btn_export.clicked.connect(self._on_export_clicked)
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
@@ -297,6 +473,14 @@ class LyricsSyncPage(QWidget):
             lambda: self.bulk_shift_from_selected(self._spin_bulk_delta.value())
         )
         row1.addWidget(btn_bulk)
+
+        btn_all_m1 = QPushButton(S.LYR_BTN_SHIFT_ALL_M10, grp)
+        btn_all_m1.clicked.connect(lambda: self.shift_all_lines(-1.0))
+        row1.addWidget(btn_all_m1)
+
+        btn_all_p1 = QPushButton(S.LYR_BTN_SHIFT_ALL_P10, grp)
+        btn_all_p1.clicked.connect(lambda: self.shift_all_lines(1.0))
+        row1.addWidget(btn_all_p1)
         row1.addStretch(1)
         layout.addLayout(row1)
 
@@ -594,6 +778,23 @@ class LyricsSyncPage(QWidget):
         if file_str:
             self.load_audio(Path(file_str))
 
+    def open_expanded_dialog(self) -> _ExpandedLyricsDialog:
+        """Taslak metni ve söz tablosunu büyük, yeniden boyutlandırılabilir pencerede açar."""
+        dlg = _ExpandedLyricsDialog(self)
+        self._expanded_dialog = dlg
+        dlg.exec()
+        return dlg
+
+    def shift_all_lines(self, delta_sec: float) -> None:
+        """Tüm şarkıdaki söz satırlarını tek tıkla `delta_sec` kadar öne/arkaya kaydırır."""
+        if not self._aligned_lines:
+            return
+        shift_lines_from_index(self._aligned_lines, 0, delta_sec, self._audio_duration)
+        self._last_exported_path = None
+        self._refresh_table(keep_row=self.table.currentRow())
+        direction = "ileri" if delta_sec >= 0 else "geri"
+        self._lbl_status.setText(f"Tüm söz satırları {abs(delta_sec):.1f} sn {direction} kaydırıldı.")
+
     def _on_align_clicked(self) -> None:
         self.start_alignment_job()
 
@@ -604,20 +805,40 @@ class LyricsSyncPage(QWidget):
         has_txt = bool(self._parsed_entries) and self._txt_path is not None
         entries = list(self._parsed_entries)
         lang = self._combo_lang.currentText()
+        two_pass = (not has_txt) and self._chk_two_pass.isChecked()
+        base_est = max(12.0, (self._audio_duration or 60.0) * 0.14)
+        est_sec = base_est * (1.85 if two_pass else 1.0)
+        prefix = (
+            "⏳ Yapay zeka sözleri zamanlıyor..."
+            if has_txt
+            else (
+                "⏳ Yapay zeka 2 aşamada söz + hassas zaman çıkarıyor..."
+                if two_pass
+                else "⏳ Yapay zeka şarkıdan söz + zaman tahmin ediyor..."
+            )
+        )
 
         def _task(progress_cb, _cancel_cb):
-            progress_cb(15)
+            progress_cb(12)
             if has_txt:
                 res = align_lyrics_workflow(aud, entries, language_hint=lang, provider=provider)
             else:
-                res = transcribe_lyrics_workflow(aud, language_hint=lang, provider=provider)
+                res = transcribe_lyrics_workflow(
+                    aud,
+                    language_hint=lang,
+                    provider=provider,
+                    two_pass_timing=two_pass,
+                    progress_callback=progress_cb,
+                )
             progress_cb(100)
             return res
 
         self._player.stop()
         self._set_busy(True)
+        self._progress_helper.start(prefix, estimated_duration_sec=est_sec)
+        self._progress_helper.on_progress(10)
         job = BackgroundJob(_task, self)
-        job.progress_changed.connect(self._progress.setValue)
+        job.progress_changed.connect(self._progress_helper.on_progress)
         job.completed.connect(self._on_align_completed)
         job.failed.connect(self._on_job_failed)
         job.cancelled.connect(self._on_job_cancelled)
@@ -625,6 +846,7 @@ class LyricsSyncPage(QWidget):
         job.start()
 
     def _on_align_completed(self, result: object) -> None:
+        self._progress_helper.stop(final_pct=100)
         self._set_busy(False)
         self._last_exported_path = None
         if isinstance(result, TranscribedLyricsResult):
@@ -690,14 +912,13 @@ class LyricsSyncPage(QWidget):
             self._active_job.request_cancel()
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._progress_helper.stop(status_text=message_tr)
         self._set_busy(False)
-        self._lbl_status.setText(message_tr)
         QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
 
     def _on_job_cancelled(self) -> None:
+        self._progress_helper.stop(final_pct=0, status_text=S.STATUS_CANCELLED)
         self._set_busy(False)
-        self._progress.setValue(0)
-        self._lbl_status.setText(S.STATUS_CANCELLED)
 
     def _on_send_to_studio(self) -> None:
         if self._last_exported_path is None and self._aligned_lines:
@@ -712,17 +933,21 @@ class LyricsSyncPage(QWidget):
         has_audio = self._audio_path is not None
         has_txt = bool(self._parsed_entries) and self._txt_path is not None
         has_timed = any(item.start is not None and item.end is not None for item in self._aligned_lines)
+        has_any_lines = bool(self._aligned_lines) or bool(self._txt_draft_editor.toPlainText().strip())
         if has_txt:
             self._btn_align.setText(S.LYR_BTN_ALIGN_AI)
             self._btn_align.setStyleSheet(
                 "background-color: #2563eb; color: #ffffff; font-weight: bold; padding: 7px 14px;"
             )
+            self._chk_two_pass.setEnabled(False)
         else:
             self._btn_align.setText(S.LYR_BTN_TRANSCRIBE_AI)
             self._btn_align.setStyleSheet(
                 "background-color: #7c3aed; color: #ffffff; font-weight: bold; padding: 7px 14px;"
             )
+            self._chk_two_pass.setEnabled(True)
         self._btn_align.setEnabled(has_audio)
+        self._btn_expand_popout.setEnabled(has_any_lines)
         self._btn_export.setEnabled(has_timed)
         self._btn_send_studio.setEnabled(has_timed or self._last_exported_path is not None)
 
@@ -731,6 +956,10 @@ class LyricsSyncPage(QWidget):
         self._btn_clear_txt.setEnabled(not busy)
         self._btn_select_audio.setEnabled(not busy)
         self._btn_align.setEnabled(not busy and self._audio_path is not None)
+        self._chk_two_pass.setEnabled(not busy and not (bool(self._parsed_entries) and self._txt_path is not None))
+        self._btn_expand_popout.setEnabled(
+            not busy and (bool(self._aligned_lines) or bool(self._txt_draft_editor.toPlainText().strip()))
+        )
         self._btn_cancel.setEnabled(busy)
         if busy:
             self._progress.setValue(0)

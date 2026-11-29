@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## Faz 12 — Tüm Sayfalarda Canlı ETA İlerleme Çubuğu, Akıcı AI İlerlemesi, Geniş Pencere Düzenleyici ve 2 Aşamalı Hassas Zamanlama (TAMAM, 2026-11-30, etiket: `faz-12-tamam`)
+
+- `ui/widgets/job_progress_helper.py`, `ui/pages/audio_cutter_page.py`, `ui/pages/video_cutter_page.py`, `ui/pages/subtitles_page.py`, `ui/pages/lyrics_sync_page.py` ve `ui/pages/studio_page.py`: Stüdyo dışındaki tüm modül sayfalarına da `JobProgressHelper` ile `18-20px` görünür ilerleme çubuğu, `1 sn` canlı zamanlayıcı, geçen süre ve **Tahmini kalan süre (`ETA`)** eklendi. Uzun süren Gemini API çağrılarında çubuğun `%15`'te sabit kalması yerine şarkı süresine uyarlı akıcı eğriyle ilerlemesi sağlandı.
+- `ui/pages/lyrics_sync_page.py` & `ui/strings_tr.py`: Taslak sözler ve zamanlı söz tablosu için yeniden boyutlandırılabilir/büyütülebilir/küçültülebilir ortalanmış **`⛶ Geniş Pencerede Gör / Düzenle`** (`_ExpandedLyricsDialog`) penceresi ve tüm şarkıyı 1 tıkla kaydıran **`⏪ Tümünü −1.0 sn` / `⏩ Tümünü +1.0 sn`** düğmeleri eklendi.
+- `ai/prompts/transcribe_lyrics.md` ve `modules/lyrics_sync.py`: Vokal başlangıcı (onset) hassasiyetini artıran istem güncellemesi ve isteğe bağlı **"🎯 2 Aşamalı Hassas Zamanlama"** (`transcribe_lyrics_workflow(..., two_pass_timing=True)`: önce söz çıkarır → sonra `align_lyrics` ile zamanlamaya odaklanır) desteği eklendi.
+- `tests/test_phase12_features.py`: Tüm Faz 12 özellikleri eklendi, sıfır uyarıyla **53/53 test geçti** ve logolu güncel **`installer/output/LirikStudyo_Kurulum.exe`** derlendi.
+
 ## Faz 11 — Yalnız Sesten AI Söz + Zaman Tahmini, Düzenlenebilir Taslak İnceleme Alanı ve Studio Logosu (TAMAM, 2026-11-30, etiket: `faz-11-tamam`)
 
 - `assets/icons/lirik_studyo.ico` & `.png`, `main.py`, `ui/main_window.py`, `installer/lirik_studyo.spec` & `.iss`: Kullanıcının [Photo/studio.png](file:///c:/Software/Coding/Video%20Edit%20Maker/Photo/studio.png) görselinden çoklu boyutlu (`16–256px`) uygulama ve kurulum ikonu üretildi; pencere başlığı ve Windows görev çubuğu (`SetCurrentProcessExplicitAppUserModelID`) logolu hale getirildi.

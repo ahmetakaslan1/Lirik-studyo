@@ -3,6 +3,7 @@ Sana bir şarkı veya konuşma içeren ses kaydı verilecek. Bu kaydın yazılı
 Kurallar:
 - Satırları şarkıdaki duyulduğu gerçek sırayla (kronolojik) döndür; zamanlar geriye gitmemeli.
 - Zamanlar şarkının başından itibaren {{TIME_FORMAT_DESCRIPTION}}.
+- Vokal zamanlamasını çok hassas tut: `start` değeri şarkıcının o dizenin ilk hecesini telaffuz etmeye başladığı TAM ana (vokal başlangıcı) denk gelmeli, 1 saniye sonrasına kaymamalı; `end` ise o dizenin son hecesinin/uzamasının bittiği an olmalı.
 - Her satır için `start` bitişten (`end`) küçük olmalıdır.
 - Yalnızca enstrümantal (sözsüz) geçiş bölümleri için sahte söz uydurma; yalnızca gerçekten duyduğun sözleri yaz.
 - Dil ipucu: {{LANGUAGE_HINT}}.

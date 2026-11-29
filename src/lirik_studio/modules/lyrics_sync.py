@@ -8,6 +8,7 @@ PySide6 bağımlılığı içermez (02_MIMARI.md bölüm 2).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from lirik_studio.ai.base import AIProvider, LyricLine, TranscribedLyricsResult
@@ -65,10 +66,19 @@ def transcribe_lyrics_workflow(
     audio_path: Path,
     language_hint: str | None = None,
     provider: AIProvider | None = None,
+    two_pass_timing: bool = False,
+    progress_callback: Callable[[int], None] | None = None,
 ) -> TranscribedLyricsResult:
-    """Yalnızca ses dosyasından AI taslak sözlerini, zamanlarını ve tema önerisini üretip doğrular."""
+    """Yalnızca ses dosyasından AI taslak sözlerini, zamanlarını ve tema önerisini üretip doğrular.
+
+    `two_pass_timing=True` seçilirse:
+    1) İlk çağrıda sesten ham söz metni ve tema önerisi çıkarılır.
+    2) İkinci çağrıda çıkarılan sözler `align_lyrics` ile yalnız zamanlamaya odaklanılarak tekrar hizalanır.
+    """
     info = probe_media(audio_path)
     active_provider = provider or get_ai_provider()
+    if progress_callback:
+        progress_callback(12)
     result = active_provider.transcribe_lyrics(audio_path, language_hint=language_hint)
     cleaned: list[LyricLine] = []
     for item in result.lines:
@@ -88,6 +98,17 @@ def transcribe_lyrics_workflow(
             "Yapay zeka bu ses kaydında net söz tespit edemedi. "
             "Söz .txt dosyası yükleyerek zamanlama yapmayı deneyebilirsiniz."
         )
+    if two_pass_timing:
+        if progress_callback:
+            progress_callback(55)
+        alignable_texts = [item.text for item in cleaned]
+        re_aligned = active_provider.align_lyrics(
+            audio_path,
+            alignable_texts,
+            language_hint=language_hint,
+        )
+        if re_aligned:
+            cleaned = re_aligned
     result.lines = validate_aligned_lines(cleaned, info.duration)
     return result
 

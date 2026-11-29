@@ -88,6 +88,7 @@ from lirik_studio.project.models import (
 )
 from lirik_studio.project.storage import load_project, save_project
 from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.job_progress_helper import format_job_eta
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
 from lirik_studio.ui.widgets.studio_timeline_widget import (
     MEDIA_MIME_TYPE,
@@ -2009,15 +2010,7 @@ class StudioPage(QWidget):
 
     def _format_eta(self, pct: int) -> str:
         elapsed = max(0.0, time.monotonic() - self._job_start_ts)
-        if pct <= 0:
-            return f"Hazırlanıyor... ({int(round(elapsed))} sn)"
-        if pct < 100 and elapsed >= 1.5:
-            eta_sec = max(1, int(round(elapsed * (100 - pct) / pct)))
-            if eta_sec >= 60:
-                mins, rem = divmod(eta_sec, 60)
-                return f"Tahmini kalan: ~{mins} dk {rem:02d} sn (Geçen: {int(round(elapsed))} sn)"
-            return f"Tahmini kalan: ~{eta_sec} sn (Geçen: {int(round(elapsed))} sn)"
-        return f"Geçen: {int(round(elapsed))} sn"
+        return format_job_eta(pct, elapsed)
 
     def _on_job_tick(self) -> None:
         if self._active_job is not None:

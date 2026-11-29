@@ -34,6 +34,7 @@ from lirik_studio.modules.video_cutter import (
     split_video_at,
 )
 from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.job_progress_helper import JobProgressHelper
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
 from lirik_studio.ui.widgets.merge_list_widget import MergeListWidget
 from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
@@ -105,6 +106,7 @@ class VideoCutterPage(QWidget):
         self._lbl_status = QLabel(S.STATUS_READY, self)
         self._lbl_status.setStyleSheet("color: #94a3b8;")
         root.addWidget(self._lbl_status)
+        self._progress_helper = JobProgressHelper(self._progress, self._lbl_status, self)
 
         self._btn_select.clicked.connect(self._on_select_file)
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
@@ -402,8 +404,9 @@ class VideoCutterPage(QWidget):
     def _run_job(self, task_fn) -> None:
         self._player.stop()
         self._set_busy(True)
+        self._progress_helper.start("⏳ Video işleniyor...")
         job = BackgroundJob(task_fn, self)
-        job.progress_changed.connect(self._progress.setValue)
+        job.progress_changed.connect(self._progress_helper.on_progress)
         job.completed.connect(self._on_job_completed)
         job.failed.connect(self._on_job_failed)
         job.cancelled.connect(self._on_job_cancelled)
@@ -415,6 +418,7 @@ class VideoCutterPage(QWidget):
             self._active_job.request_cancel()
 
     def _on_job_completed(self, result: object) -> None:
+        self._progress_helper.stop(final_pct=100)
         self._set_busy(False)
         if isinstance(result, tuple) and len(result) == 2:
             p1, p2 = result
@@ -444,14 +448,13 @@ class VideoCutterPage(QWidget):
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=target))
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._progress_helper.stop(status_text=message_tr)
         self._set_busy(False)
-        self._lbl_status.setText(message_tr)
         QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
 
     def _on_job_cancelled(self) -> None:
+        self._progress_helper.stop(final_pct=0, status_text=S.STATUS_CANCELLED)
         self._set_busy(False)
-        self._progress.setValue(0)
-        self._lbl_status.setText(S.STATUS_CANCELLED)
 
     def _on_send_to_studio(self) -> None:
         if self._last_output_path is not None:

@@ -31,6 +31,7 @@ from lirik_studio.modules.subtitles import (
     save_subtitle_file,
 )
 from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.job_progress_helper import JobProgressHelper
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
 from lirik_studio.ui.widgets.subtitle_style_widget import SubtitleStyleWidget
 from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
@@ -131,6 +132,7 @@ class SubtitlesPage(QWidget):
         self._lbl_status = QLabel(S.STATUS_READY, self)
         self._lbl_status.setStyleSheet("color: #94a3b8;")
         root.addWidget(self._lbl_status)
+        self._progress_helper = JobProgressHelper(self._progress, self._lbl_status, self)
 
         self._btn_select_video.clicked.connect(self._on_select_video)
         self._btn_select_sub.clicked.connect(self._on_select_subtitle)
@@ -258,8 +260,10 @@ class SubtitlesPage(QWidget):
     def _run_job(self, task_fn) -> None:
         self._player.stop()
         self._set_busy(True)
+        prefix = "⏳ 5 sn altyazı önizlemesi üretiliyor..." if self._is_preview_job else "⏳ Altyazılı video oluşturuluyor..."
+        self._progress_helper.start(prefix)
         job = BackgroundJob(task_fn, self)
-        job.progress_changed.connect(self._progress.setValue)
+        job.progress_changed.connect(self._progress_helper.on_progress)
         job.completed.connect(self._on_job_completed)
         job.failed.connect(self._on_job_failed)
         job.cancelled.connect(self._on_job_cancelled)
@@ -271,6 +275,7 @@ class SubtitlesPage(QWidget):
             self._active_job.request_cancel()
 
     def _on_job_completed(self, result_path: object) -> None:
+        self._progress_helper.stop(final_pct=100)
         self._set_busy(False)
         if isinstance(result_path, Path):
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result_path))
@@ -282,14 +287,13 @@ class SubtitlesPage(QWidget):
                 self._btn_send_studio.setEnabled(True)
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._progress_helper.stop(status_text=message_tr)
         self._set_busy(False)
-        self._lbl_status.setText(message_tr)
         QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
 
     def _on_job_cancelled(self) -> None:
+        self._progress_helper.stop(final_pct=0, status_text=S.STATUS_CANCELLED)
         self._set_busy(False)
-        self._progress.setValue(0)
-        self._lbl_status.setText(S.STATUS_CANCELLED)
 
     def _on_send_to_studio(self) -> None:
         if self._subtitle_path is not None:
