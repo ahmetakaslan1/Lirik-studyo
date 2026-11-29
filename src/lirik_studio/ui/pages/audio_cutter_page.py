@@ -6,6 +6,7 @@ Varsayılan olarak "1. ✂ Ses Kırpıcı / Kesici" sekmesiyle açılır; ikinci
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 
 from PySide6.QtWidgets import (
     QComboBox,
@@ -59,13 +60,19 @@ class AudioCutterPage(QWidget):
         self._tabs.addTab(self._build_merger_tab(), S.AUDIO_TAB_MERGER)
         root.addWidget(self._tabs)
 
-        # Ortak alt kontrol satırı (İptal, Stüdyoya Gönder, İlerleme)
+        # Ortak alt kontrol satırı (İptal, Bilgisayara İndir, Stüdyoya Gönder, İlerleme)
         action_row = QHBoxLayout()
         self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
         self._btn_cancel.setEnabled(False)
+        self._btn_download = QPushButton(S.BTN_DOWNLOAD_OUTPUT, self)
+        self._btn_download.setEnabled(False)
+        self._btn_download.setStyleSheet(
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 7px 14px;"
+        )
         self._btn_send_studio = QPushButton(S.BTN_SEND_TO_STUDIO, self)
         self._btn_send_studio.setEnabled(False)
         action_row.addWidget(self._btn_cancel)
+        action_row.addWidget(self._btn_download)
         action_row.addWidget(self._btn_send_studio)
         action_row.addStretch(1)
         root.addLayout(action_row)
@@ -81,6 +88,7 @@ class AudioCutterPage(QWidget):
         root.addStretch(1)
 
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
+        self._btn_download.clicked.connect(self._on_download_output)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
 
     def _build_cutter_tab(self) -> QWidget:
@@ -297,8 +305,24 @@ class AudioCutterPage(QWidget):
         self._set_busy(False)
         if isinstance(result_path, Path):
             self._last_output_path = result_path
+            self._btn_download.setEnabled(True)
             self._btn_send_studio.setEnabled(True)
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result_path))
+
+    def _on_download_output(self) -> None:
+        if self._last_output_path is None or not self._last_output_path.exists():
+            return
+        save_str, _ = QFileDialog.getSaveFileName(
+            self,
+            S.DLG_DOWNLOAD_SAVE_TITLE,
+            str(self._last_output_path.name),
+            S.AUDIO_FILE_FILTER,
+        )
+        if save_str:
+            target = Path(save_str)
+            if target.resolve() != self._last_output_path.resolve():
+                shutil.copy2(self._last_output_path, target)
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=target))
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
         self._set_busy(False)

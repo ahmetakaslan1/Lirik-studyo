@@ -186,7 +186,7 @@ class MainWindow(QMainWindow):
                 background-color: #0b1120;
                 color: #f1f5f9;
                 font-family: "Segoe UI", "Noto Sans", sans-serif;
-                font-size: 13px;
+                font-size: 14px;
             }
             QLabel, QCheckBox {
                 background-color: transparent;
@@ -195,8 +195,8 @@ class MainWindow(QMainWindow):
                 background-color: #1e293b;
                 color: #f8fafc;
                 border: 1px solid #334155;
-                border-radius: 6px;
-                padding: 6px 12px;
+                border-radius: 7px;
+                padding: 7px 14px;
             }
             QPushButton:hover:enabled {
                 background-color: #334155;
@@ -206,11 +206,26 @@ class MainWindow(QMainWindow):
                 color: #475569;
                 border-color: #1e293b;
             }
-            QDoubleSpinBox, QComboBox, QListWidget {
+            QTabBar::tab {
+                background-color: #141d2f;
+                color: #cbd5e1;
+                border: 1px solid #1e293b;
+                border-top-left-radius: 7px;
+                border-top-right-radius: 7px;
+                padding: 8px 16px;
+                margin-right: 4px;
+                font-weight: bold;
+            }
+            QTabBar::tab:selected {
+                background-color: #1e3a8a;
+                color: #ffffff;
+                border-color: #3b82f6;
+            }
+            QDoubleSpinBox, QSpinBox, QComboBox, QListWidget, QLineEdit, QTableWidget {
                 background-color: #1e293b;
                 border: 1px solid #334155;
-                border-radius: 5px;
-                padding: 4px 8px;
+                border-radius: 6px;
+                padding: 5px 8px;
                 color: #f8fafc;
             }
             QGroupBox {

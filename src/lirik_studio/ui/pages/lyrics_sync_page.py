@@ -154,6 +154,9 @@ class LyricsSyncPage(QWidget):
 
         self._btn_export = QPushButton(S.LYR_BTN_EXPORT, self)
         self._btn_export.setEnabled(False)
+        self._btn_export.setStyleSheet(
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 8px 16px;"
+        )
         exp_row.addWidget(self._btn_export)
 
         self._btn_cancel = QPushButton(S.BTN_CANCEL, self)

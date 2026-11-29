@@ -1,11 +1,14 @@
 """Çok Kanallı Stüdyo projesinden tek `filter_complex` komutu üretip dışa aktaran modül (STU-01..08).
 
-Kurallar (02_MIMARI.md bölüm 6):
+Kurallar (02_MIMARI.md bölüm 6 ve kullanıcı kararları):
 - PySide6 bağımlılığı içermez.
 - Tüm görsel/video klipler `scale` + `pad` (seçilebilir arka plan rengi) + `setsar=1` + `fps` + `format=yuv420p`
   ile normalize edilir. Görsellerde isteğe bağlı `zoompan` yavaş yakınlaştırma (STU-08) desteklenir.
 - Klipler `xfade` zinciriyle birleştirilir; videoların kendi sesleri çıktıya karışmaz.
-- Müzik `atrim` ile görüntü süresine göre kesilir; altyazı en sonda `ass` filtresiyle gömülür.
+- Toplam süre **en uzun katmana (`max(görsel_süresi, müzik_süresi)`)** göre belirlenir:
+  müzik görsellerden uzunsa, görseller bittikten sonra müziğin sonuna kadar seçili arka plan
+  rengi (varsayılan siyah) devam eder; böylece müzik ve altyazı yarıda kesilmez.
+- Önizleme hem **tam video (baştan sona)** hem de **10 sn hızlı test** modunu destekler.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ import tempfile
 from lirik_studio.core.app_config import load_app_config
 from lirik_studio.core.encoder_detection import get_video_encoder_args
 from lirik_studio.core.errors import ValidationError
+from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
 from lirik_studio.core.paths import FONTS_DIR
 from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
@@ -46,6 +50,27 @@ def _resolve_clip_assets(project: StudioProject) -> list[tuple[VisualClip, Asset
     return resolved
 
 
+def get_project_audio_duration(project: StudioProject) -> float:
+    """Projedeki müzik katmanının kırpma sonrası net süresini döndürür (müzik yoksa 0.0)."""
+    if not project.tracks.audio:
+        return 0.0
+    audio_clip = project.tracks.audio[0]
+    audio_asset = project.get_asset(audio_clip.asset_id)
+    if audio_asset is None:
+        return 0.0
+    audio_path = Path(audio_asset.path)
+    if not audio_path.exists():
+        return 0.0
+    try:
+        raw_dur = probe_media(audio_path).duration
+    except Exception:  # noqa: BLE001
+        return 0.0
+    effective = max(0.0, raw_dur - max(0.0, audio_clip.trim_in))
+    if audio_clip.duration is not None and audio_clip.duration > 0:
+        effective = min(effective, audio_clip.duration)
+    return round(effective, 3)
+
+
 def build_studio_ffmpeg_args(
     project: StudioProject,
     width: int,
@@ -59,12 +84,12 @@ def build_studio_ffmpeg_args(
     clip_pairs = _resolve_clip_assets(project)
     bg_hex = _ffmpeg_pad_color(project.settings.background_color)
 
-    # Önizlemede yalnızca hedef süreye yetecek kadar klip dahil et
+    # Klipleri hazırla (max_duration sınır varsa yalnızca o süreye yetecek klipleri al)
     active_pairs: list[tuple[VisualClip, AssetItem, float]] = []
     accum = 0.0
     for clip, asset in clip_pairs:
         dur = max(0.5, float(clip.duration))
-        if max_duration is not None and accum >= max_duration + 1.5:
+        if max_duration is not None and accum >= max_duration + 2.0:
             break
         active_pairs.append((clip, asset, dur))
         accum += dur
@@ -86,7 +111,6 @@ def build_studio_ffmpeg_args(
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
         )
         if asset.type == "image" and clip.zoom:
-            # STU-08: Görsellerde yavaş yakınlaştırma (zoompan, d=1 her giriş karesine kademeli zoom uygular)
             filter_parts.append(
                 f"{base_norm},"
                 f"zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
@@ -99,7 +123,7 @@ def build_studio_ffmpeg_args(
 
     # Klipleri xfade veya concat zinciriyle birleştir
     prev_label = "v0"
-    net_duration = active_pairs[0][2]
+    visual_net_duration = active_pairs[0][2]
 
     for idx in range(1, len(active_pairs)):
         prev_clip, _, prev_dur = active_pairs[idx - 1]
@@ -109,19 +133,34 @@ def build_studio_ffmpeg_args(
 
         if tr and tr.type and tr.type != "none" and tr.duration > 0:
             eff_tr_dur = round(min(tr.duration, prev_dur * 0.45, cur_dur * 0.45), 3)
-            offset = round(max(0.05, net_duration - eff_tr_dur), 3)
+            offset = round(max(0.05, visual_net_duration - eff_tr_dur), 3)
             filter_parts.append(
                 f"[{prev_label}][v{idx}]xfade=transition={tr.type}:"
                 f"duration={eff_tr_dur:.3f}:offset={offset:.3f}[{out_label}]"
             )
-            net_duration = round(net_duration + cur_dur - eff_tr_dur, 3)
+            visual_net_duration = round(visual_net_duration + cur_dur - eff_tr_dur, 3)
         else:
             filter_parts.append(f"[{prev_label}][v{idx}]concat=n=2:v=1:a=0[{out_label}]")
-            net_duration = round(net_duration + cur_dur, 3)
+            visual_net_duration = round(visual_net_duration + cur_dur, 3)
 
         prev_label = out_label
 
-    final_duration = min(net_duration, max_duration) if max_duration is not None else net_duration
+    # Müzik süresi görsellerden uzunsa, görseller bittikten sonra arka plan rengiyle (siyah) uzat
+    music_net_dur = get_project_audio_duration(project)
+    target_full_dur = max(visual_net_duration, music_net_dur)
+    if max_duration is not None:
+        target_full_dur = min(target_full_dur, max_duration)
+
+    if target_full_dur > visual_net_duration + 0.08:
+        gap_dur = round(target_full_dur - visual_net_duration, 3)
+        filter_parts.append(
+            f"color=c={bg_hex}:s={width}x{height}:r={fps}:d={gap_dur:.3f},"
+            f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vbgpad]"
+        )
+        filter_parts.append(f"[{prev_label}][vbgpad]concat=n=2:v=1:a=0[vpadded]")
+        prev_label = "vpadded"
+
+    final_duration = round(target_full_dur, 3)
 
     # Altyazı varsa görüntü zincirinin en sonuna ass filtresi ekle
     if has_ass_in_workdir:
@@ -258,12 +297,16 @@ def export_studio_project(
 def render_studio_preview(
     project: StudioProject,
     output_path: Path,
-    max_preview_seconds: float = 10.0,
+    max_preview_seconds: float | None = None,
     extra_fonts: list[Path] | None = None,
     progress_callback: ProgressCallback | None = None,
     cancel_check: CancelCheck | None = None,
 ) -> Path:
-    """Stüdyo projesinden 640x360 çözünürlüklü, en fazla 10 sn'lik hızlı önizleme üretir (STU-06)."""
+    """Stüdyo projesinden 640x360 çözünürlüklü hızlı önizleme üretir.
+
+    `max_preview_seconds=None` verildiğinde videonun tamamını (baştan sona) üretir;
+    sayı verildiğinde (örn. 10.0) yalnızca o süre kadar hızlı önizleme üretir.
+    """
     width, height = 640, 360
     fps = int(project.settings.fps or 30)
 

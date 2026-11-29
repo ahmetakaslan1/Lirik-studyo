@@ -6,6 +6,7 @@ Varsayılan olarak "1. ✂ Aralık Kes" sekmesiyle açılır; ayrıca "2. İkiye
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -83,9 +84,15 @@ class VideoCutterPage(QWidget):
         bottom_row = QHBoxLayout()
         self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
         self._btn_cancel.setEnabled(False)
+        self._btn_download = QPushButton(S.BTN_DOWNLOAD_OUTPUT, self)
+        self._btn_download.setEnabled(False)
+        self._btn_download.setStyleSheet(
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 7px 14px;"
+        )
         self._btn_send_studio = QPushButton(S.BTN_SEND_TO_STUDIO, self)
         self._btn_send_studio.setEnabled(False)
         bottom_row.addWidget(self._btn_cancel)
+        bottom_row.addWidget(self._btn_download)
         bottom_row.addWidget(self._btn_send_studio)
         bottom_row.addStretch(1)
         root.addLayout(bottom_row)
@@ -101,6 +108,7 @@ class VideoCutterPage(QWidget):
 
         self._btn_select.clicked.connect(self._on_select_file)
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
+        self._btn_download.clicked.connect(self._on_download_output)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
 
         self._spin_cut_start.valueChanged.connect(lambda _v: self._on_cut_spins_changed(True))
@@ -411,12 +419,29 @@ class VideoCutterPage(QWidget):
         if isinstance(result, tuple) and len(result) == 2:
             p1, p2 = result
             self._last_output_path = p1
+            self._btn_download.setEnabled(True)
             self._btn_send_studio.setEnabled(True)
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=f"{p1.name}, {p2.name}"))
         elif isinstance(result, Path):
             self._last_output_path = result
+            self._btn_download.setEnabled(True)
             self._btn_send_studio.setEnabled(True)
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result))
+
+    def _on_download_output(self) -> None:
+        if self._last_output_path is None or not self._last_output_path.exists():
+            return
+        save_str, _ = QFileDialog.getSaveFileName(
+            self,
+            S.DLG_DOWNLOAD_SAVE_TITLE,
+            str(self._last_output_path.name),
+            S.VIDEO_SAVE_FILTER,
+        )
+        if save_str:
+            target = Path(save_str)
+            if target.resolve() != self._last_output_path.resolve():
+                shutil.copy2(self._last_output_path, target)
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=target))
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
         self._set_busy(False)
