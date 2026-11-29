@@ -1,6 +1,6 @@
 # Değişiklik Günlüğü
 
-## Faz 1 — Çekirdek ve kesiciler (onay bekliyor, dal: `faz-1-cekirdek`)
+## Faz 1 — Çekirdek ve kesiciler (TAMAM, 2026-11-29, etiket: `faz-1-tamam`)
 
 - `core/` katmanı: `paths.py`, `errors.py`, `logging_setup.py`, `app_config.py`, `ffmpeg_probe.py`, `encoder_detection.py`, `ffmpeg_runner.py`, `job_runner.py`, `app_state.py`, `waveform_extractor.py`.
 - `modules/` katmanı (arayüzsüz): `audio_cutter.py` (MP3/WAV ses kesme ve çoklu ses birleştirme, SES-01), `video_cutter.py` (hassas/hızlı aralık kesme VID-01, ikiye bölme VID-02, aralıkları atıp birleştirme ve çoklu video birleştirme VID-03).
