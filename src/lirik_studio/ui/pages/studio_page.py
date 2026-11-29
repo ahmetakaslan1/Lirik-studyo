@@ -13,14 +13,18 @@ from pathlib import Path
 import time
 from typing import Any
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QDrag,
+    QFont,
+    QFontMetrics,
     QIcon,
     QKeySequence,
     QLinearGradient,
     QPainter,
+    QPainterPath,
+    QPen,
     QPixmap,
     QShortcut,
 )
@@ -44,6 +48,8 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
     QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -150,12 +156,171 @@ class _TransitionListWidget(_CompactListWidget):
         drag.exec(Qt.DropAction.CopyAction)
 
 
+_MEDIA_BADGE_COLORS: dict[str, tuple[str, str]] = {
+    "image": ("#1e3a8a", "#93c5fd"),
+    "video": ("#4c1d95", "#c4b5fd"),
+    "preset": ("#581c87", "#e9d5ff"),
+    "audio": ("#064e3b", "#6ee7b7"),
+    "subtitle": ("#1e293b", "#7dd3fc"),
+}
+
+
+class _MediaCardDelegate(QStyledItemDelegate):
+    """`📁 Medyam` havuzu için her öğeyi net kenarlıklı ve hizalı kart içine çizen delege."""
+
+    def __init__(self, list_widget: QListWidget) -> None:
+        super().__init__(list_widget)
+        self._list = list_widget
+        self.is_grid: bool = False
+        self.show_thumbs: bool = True
+        self.card_size: QSize = QSize(134, 108)
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        if self.is_grid:
+            return self.card_size
+        return QSize(max(180, option.rect.width()), 48 if self.show_thumbs else 36)
+
+    def paint(self, painter: QPainter, option, index) -> None:  # noqa: N802
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        rect = QRectF(option.rect).adjusted(4.0, 4.0, -4.0, -4.0) if self.is_grid else QRectF(option.rect).adjusted(3.0, 2.0, -3.0, -2.0)
+        is_sel = bool(option.state & QStyle.StateFlag.State_Selected)
+        is_hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+
+        bg_color = QColor("#1e3a8a") if is_sel else (QColor("#1e2d4a") if is_hover else QColor("#162136"))
+        border_color = QColor("#93c5fd") if is_sel else (QColor("#60a5fa") if is_hover else QColor("#334155"))
+        border_w = 2.0 if is_sel else (1.5 if is_hover else 1.1)
+
+        card_path = QPainterPath()
+        card_path.addRoundedRect(rect, 8.0, 8.0)
+        painter.fillPath(card_path, bg_color)
+        painter.setPen(QPen(border_color, border_w))
+        painter.drawPath(card_path)
+
+        m_type = str(index.data(Qt.ItemDataRole.UserRole + 1) or "image")
+        raw_name = str(index.data(Qt.ItemDataRole.UserRole + 2) or index.data(Qt.ItemDataRole.DisplayRole) or "")
+        badge_txt = str(index.data(Qt.ItemDataRole.UserRole + 3) or m_type)
+        full_text = str(index.data(Qt.ItemDataRole.DisplayRole) or raw_name)
+        icon: QIcon = index.data(Qt.ItemDataRole.DecorationRole)
+        has_icon = isinstance(icon, QIcon) and not icon.isNull()
+
+        pill_bg_hex, pill_fg_hex = _MEDIA_BADGE_COLORS.get(m_type, ("#1e293b", "#cbd5e1"))
+
+        if self.is_grid:
+            inner = rect.adjusted(6.0, 6.0, -6.0, -6.0)
+            if self.show_thumbs and has_icon:
+                thumb_h = max(44.0, inner.height() * 0.56)
+                thumb_box = QRectF(inner.left(), inner.top(), inner.width(), thumb_h)
+                t_path = QPainterPath()
+                t_path.addRoundedRect(thumb_box, 5.0, 5.0)
+                painter.fillPath(t_path, QColor("#0b1120"))
+                painter.setPen(QPen(QColor("#26354d"), 1.0))
+                painter.drawPath(t_path)
+
+                pix = icon.pixmap(int(thumb_box.width() - 4), int(thumb_box.height() - 4))
+                if not pix.isNull():
+                    scaled = pix.scaled(
+                        int(thumb_box.width() - 4),
+                        int(thumb_box.height() - 4),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    px = thumb_box.left() + (thumb_box.width() - scaled.width()) / 2.0
+                    py = thumb_box.top() + (thumb_box.height() - scaled.height()) / 2.0
+                    painter.drawPixmap(int(px), int(py), scaled)
+
+                text_box = QRectF(
+                    inner.left(),
+                    thumb_box.bottom() + 4.0,
+                    inner.width(),
+                    max(18.0, inner.bottom() - (thumb_box.bottom() + 4.0)),
+                )
+            else:
+                # Ön izleme kapalıyken: üstte tür rozeti, ortada/altta tam ortalanmış dosya adı
+                badge_font = QFont(option.font)
+                badge_font.setPixelSize(10)
+                badge_font.setBold(True)
+                pill_h = 20.0
+                pill_text_w = QFontMetrics(badge_font).horizontalAdvance(badge_txt) + 18
+                pill_w = min(inner.width() - 4.0, max(72.0, float(pill_text_w)))
+                pill_rect = QRectF(
+                    inner.center().x() - pill_w / 2.0,
+                    inner.top() + 3.0,
+                    pill_w,
+                    pill_h,
+                )
+                pill_path = QPainterPath()
+                pill_path.addRoundedRect(pill_rect, 5.0, 5.0)
+                painter.fillPath(pill_path, QColor(pill_bg_hex))
+                painter.setFont(badge_font)
+                painter.setPen(QColor(pill_fg_hex))
+                painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, badge_txt)
+
+                text_box = QRectF(
+                    inner.left(),
+                    pill_rect.bottom() + 6.0,
+                    inner.width(),
+                    max(20.0, inner.bottom() - (pill_rect.bottom() + 6.0)),
+                )
+
+            name_font = QFont(option.font)
+            name_font.setPixelSize(11)
+            name_font.setBold(is_sel)
+            painter.setFont(name_font)
+            painter.setPen(QColor("#ffffff") if is_sel else QColor("#f1f5f9"))
+            painter.save()
+            painter.setClipRect(text_box)
+            painter.drawText(
+                text_box,
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere),
+                raw_name,
+            )
+            painter.restore()
+        else:
+            inner = rect.adjusted(6.0, 3.0, -6.0, -3.0)
+            text_left = inner.left() + 2.0
+            if self.show_thumbs and has_icon:
+                thumb_w = 56.0
+                thumb_h = max(24.0, inner.height() - 2.0)
+                thumb_box = QRectF(inner.left(), inner.center().y() - thumb_h / 2.0, thumb_w, thumb_h)
+                t_path = QPainterPath()
+                t_path.addRoundedRect(thumb_box, 4.0, 4.0)
+                painter.fillPath(t_path, QColor("#0b1120"))
+                pix = icon.pixmap(int(thumb_w - 2), int(thumb_h - 2))
+                if not pix.isNull():
+                    scaled = pix.scaled(
+                        int(thumb_w - 2),
+                        int(thumb_h - 2),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    px = thumb_box.left() + (thumb_box.width() - scaled.width()) / 2.0
+                    py = thumb_box.top() + (thumb_box.height() - scaled.height()) / 2.0
+                    painter.drawPixmap(int(px), int(py), scaled)
+                text_left = thumb_box.right() + 8.0
+
+            label_rect = QRectF(text_left, inner.top(), max(40.0, inner.right() - text_left), inner.height())
+            row_font = QFont(option.font)
+            row_font.setPixelSize(12)
+            row_font.setBold(is_sel)
+            painter.setFont(row_font)
+            painter.setPen(QColor("#ffffff") if is_sel else QColor("#f1f5f9"))
+            elided = QFontMetrics(row_font).elidedText(
+                full_text, Qt.TextElideMode.ElideMiddle, int(label_rect.width())
+            )
+            painter.drawText(label_rect, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), elided)
+
+        painter.restore()
+
+
 class _MediaPoolListWidget(_CompactListWidget):
     """Medyam havuzundan zaman çizelgesine sürükle-bırak (ve liste/ızgara görünümü) destekli liste."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setDragEnabled(True)
+        self.setMouseTracking(True)
 
     def startDrag(self, _supported_actions) -> None:  # noqa: N802
         item = self.currentItem()
@@ -545,6 +710,11 @@ class StudioPage(QWidget):
         self._tl_media_list.setMinimumHeight(85)
         self._tl_media_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._tl_media_list.setIconSize(QSize(72, 42))
+        self._tl_media_list.setStyleSheet(
+            "QListWidget { background-color: #0b1220; border: 1px solid #1e293b; border-radius: 6px; padding: 4px; }"
+        )
+        self._media_card_delegate = _MediaCardDelegate(self._tl_media_list)
+        self._tl_media_list.setItemDelegate(self._media_card_delegate)
         self._tl_media_list.itemDoubleClicked.connect(self._on_media_pool_double_clicked)
         m_layout.addWidget(self._tl_media_list, stretch=1)
 
@@ -897,7 +1067,7 @@ class StudioPage(QWidget):
         )
 
     def _build_thumbnail_icon(self, key: str, media_type: str) -> QIcon:
-        """Görsel, video ve hareketli arka planlar için küçük resim (`QIcon`) üretir ve önbelleğe alır."""
+        """Tüm medya türleri (görsel, video, sahne, müzik, altyazı) için 16:9 küçük resim kartı üretir."""
         cache_key = f"{media_type}|{key}"
         if cache_key in self._thumb_icon_cache:
             return self._thumb_icon_cache[cache_key]
@@ -920,18 +1090,68 @@ class StudioPage(QWidget):
         elif media_type == "image" and Path(key).exists():
             raw = QPixmap(str(Path(key)))
             if not raw.isNull():
-                pix = raw.scaled(
+                scaled = raw.scaled(
                     144,
                     84,
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
+                canvas = QPixmap(144, 84)
+                canvas.fill(QColor("#0f172a"))
+                painter = QPainter(canvas)
+                painter.drawPixmap((144 - scaled.width()) // 2, (84 - scaled.height()) // 2, scaled)
+                painter.end()
+                pix = canvas
         elif media_type == "video":
             thumb_path = get_or_create_video_thumbnail(Path(key))
             if thumb_path is not None:
                 raw = QPixmap(str(thumb_path))
                 if not raw.isNull():
                     pix = raw
+        elif media_type == "audio":
+            canvas = QPixmap(144, 84)
+            painter = QPainter(canvas)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            grad = QLinearGradient(0, 0, 144, 84)
+            grad.setColorAt(0.0, QColor("#064e3b"))
+            grad.setColorAt(1.0, QColor("#0f766e"))
+            painter.fillRect(0, 0, 144, 84, grad)
+            heights = [14, 28, 18, 34, 24, 38, 22, 32, 16, 28, 20, 12]
+            bar_w = 6
+            start_x = (144 - (len(heights) * 9 - 3)) // 2
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#34d399"))
+            for i, bh in enumerate(heights):
+                bx = start_x + i * 9
+                by = 34 - bh // 2
+                painter.drawRoundedRect(bx, by, bar_w, bh, 2, 2)
+            f = QFont("Segoe UI", 8)
+            f.setBold(True)
+            painter.setFont(f)
+            painter.setPen(QColor("#d1fae5"))
+            painter.drawText(QRectF(0, 56, 144, 22), Qt.AlignmentFlag.AlignCenter, "🎵 MÜZİK")
+            painter.end()
+            pix = canvas
+        elif media_type == "subtitle":
+            canvas = QPixmap(144, 84)
+            painter = QPainter(canvas)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            grad = QLinearGradient(0, 0, 144, 84)
+            grad.setColorAt(0.0, QColor("#1e1b4b"))
+            grad.setColorAt(1.0, QColor("#1d4ed8"))
+            painter.fillRect(0, 0, 144, 84, grad)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#93c5fd"))
+            painter.drawRoundedRect(26, 22, 92, 8, 4, 4)
+            painter.setBrush(QColor("#bfdbfe"))
+            painter.drawRoundedRect(38, 36, 68, 8, 4, 4)
+            f = QFont("Segoe UI", 8)
+            f.setBold(True)
+            painter.setFont(f)
+            painter.setPen(QColor("#e0f2fe"))
+            painter.drawText(QRectF(0, 54, 144, 22), Qt.AlignmentFlag.AlignCenter, "💬 ALTYAZI")
+            painter.end()
+            pix = canvas
 
         icon = QIcon(pix) if pix is not None and not pix.isNull() else QIcon()
         self._thumb_icon_cache[cache_key] = icon
@@ -944,8 +1164,6 @@ class StudioPage(QWidget):
             self._tl_media_list.setWrapping(True)
             self._tl_media_list.setResizeMode(QListWidget.ResizeMode.Adjust)
             self._tl_media_list.setMovement(QListWidget.Movement.Static)
-            self._tl_media_list.setGridSize(QSize(112, 86))
-            self._tl_media_list.setIconSize(QSize(92, 52))
             self._tl_media_list.setWordWrap(True)
         else:
             self._tl_media_list.setViewMode(QListWidget.ViewMode.ListMode)
@@ -984,6 +1202,21 @@ class StudioPage(QWidget):
             "subtitle": "💬 Altyazı",
         }
 
+        self._media_card_delegate.is_grid = is_grid
+        self._media_card_delegate.show_thumbs = show_thumbs
+        if is_grid:
+            fm = QFontMetrics(self._tl_media_list.font())
+            widest_text = max((fm.horizontalAdvance(str(it["name"])) for it in items), default=80)
+            card_w = max(130, min(176, widest_text // 2 + 52))
+            card_h = 116 if show_thumbs else 94
+            card_sz = QSize(card_w, card_h)
+            self._media_card_delegate.card_size = card_sz
+            self._tl_media_list.setGridSize(card_sz)
+            self._tl_media_list.setIconSize(QSize(card_w - 20, 58) if show_thumbs else QSize(0, 0))
+        else:
+            self._tl_media_list.setGridSize(QSize())
+            self._tl_media_list.setIconSize(QSize(56, 36) if show_thumbs else QSize(0, 0))
+
         self._tl_media_list.clear()
         for entry in items:
             t_lbl = type_badge.get(entry["type"], entry["type"])
@@ -996,8 +1229,10 @@ class StudioPage(QWidget):
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, entry["key"])
             item.setData(Qt.ItemDataRole.UserRole + 1, entry["type"])
+            item.setData(Qt.ItemDataRole.UserRole + 2, entry["name"])
+            item.setData(Qt.ItemDataRole.UserRole + 3, t_lbl)
             item.setToolTip(f"{t_lbl}: {entry['name']}{dur_part}\nSürükle veya çift tıkla → Sahneye ekle")
-            if show_thumbs and entry["type"] in ("image", "video", "preset"):
+            if show_thumbs:
                 icon = self._build_thumbnail_icon(entry["key"], entry["type"])
                 if not icon.isNull():
                     item.setIcon(icon)

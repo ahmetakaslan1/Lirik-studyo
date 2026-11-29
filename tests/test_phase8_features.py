@@ -259,3 +259,55 @@ def test_timeline_pan_controls_and_studio_playback_preservation_during_busy(
 
     assert "Tahmini" in studio._format_eta(50) or "hesaplanıyor" in studio._format_eta(0)
     win.close()
+
+
+def test_medyam_cards_uniform_grid_and_thumbnails_off_mode(tmp_path: Path) -> None:
+    """Medyam havuzunda mp3/srt/video öğelerinin ızgara ve önizleme kapalı modlarında eşit kartlarda çizildiğini doğrular."""
+    _get_qapp()
+    win = MainWindow(check_ffmpeg_on_startup=False)
+    win.resize(1280, 720)
+    win.open_module("studio")
+    st = win.studio_page
+
+    music = tmp_path / "ornek_muzik_parca.mp3"
+    run_ffmpeg_command(
+        args=["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libmp3lame"],
+        output_path=music,
+        total_duration=2.0,
+    )
+    sub = save_subtitle_file(
+        tmp_path / "ornek_altyazi.srt",
+        [SubtitleLine(0.1, 1.5, "Merhaba")],
+        fmt="srt",
+    )
+
+    st.add_preset_scene("preset://aurora_night", duration=3.0)
+    st.add_audio_from_shortcut(music)
+    st.add_subtitle_from_shortcut(sub)
+
+    # Izgara + Ön İzleme AÇIK -> Müzik ve Altyazı dahil her öğenin küçük resim ikonu olmalı
+    st.btn_toggle_thumbs.setChecked(True)
+    st.btn_toggle_grid.setChecked(True)
+    QApplication.processEvents()
+
+    assert st._media_card_delegate.is_grid is True
+    assert st._media_card_delegate.show_thumbs is True
+    assert st._tl_media_list.count() == 3
+    for idx in range(3):
+        it = st._tl_media_list.item(idx)
+        assert not it.icon().isNull(), f"Öğe {idx} küçük resim ikonu boş olmamalı"
+        assert st._tl_media_list.gridSize().width() >= 130
+        assert st._tl_media_list.gridSize().height() == 116
+
+    # Ön İzleme KAPALI + Izgara AÇIK -> İkonlar temizlenmeli, kart yüksekliği kompakt 94px olmalı, delege güvenli render etmeli
+    st.btn_toggle_thumbs.setChecked(False)
+    QApplication.processEvents()
+    assert st._media_card_delegate.show_thumbs is False
+    assert st._tl_media_list.gridSize().height() == 94
+    for idx in range(3):
+        assert st._tl_media_list.item(idx).icon().isNull()
+
+    # Gerçek offscreen piksel renderı hata vermeden tamamlanmalı
+    grab = st._tl_media_list.grab()
+    assert not grab.isNull() and grab.width() > 0 and grab.height() > 0
+    win.close()
