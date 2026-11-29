@@ -49,6 +49,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="LirikStudyo",
+    icon=str(ROOT / "assets" / "icons" / "lirik_studyo.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

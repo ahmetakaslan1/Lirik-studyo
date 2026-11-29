@@ -37,8 +37,11 @@ BADGE_POPULAR = "⭐ En Popüler (Ana Stüdyo)"
 BADGE_SOON = "Yakında"
 
 # Ana ekran baloncukları (ANA-01)
-BUBBLE_LYRICS_TITLE = "Sözleri Saniyeye Oturtma"
-BUBBLE_LYRICS_DESC = "Şarkı sözlerini (.txt) yapay zeka ile sese hizala ve altyazı üret"
+BUBBLE_LYRICS_TITLE = "Söz Çıkarma & Saniyeye Oturtma"
+BUBBLE_LYRICS_DESC = (
+    "Hazır sözünü (.txt) sese hizala VEYA yalnızca şarkıdan yapay zekâya söz + dakika/saniye "
+    "tahmin ettir (%100 doğruluk garanti etmez; düzenlenebilir taslak verir)"
+)
 
 BUBBLE_STUDIO_TITLE = "Çok Kanallı Stüdyo"
 BUBBLE_STUDIO_DESC = "Görsel, video, hareketli arka plan, müzik ve altyazıyı geçişlerle birleştir"
@@ -232,9 +235,10 @@ SC_BTN_YES = "Evet"
 SC_BTN_NO = "Hayır"
 SC_MSG_RESET_DONE = "Tüm kısayollar varsayılan değerlerine döndürüldü. Kalıcı olması için Kaydet'e basın."
 
-LYR_PAGE_TITLE = "Sözleri Saniyeye Oturtma (Yapay Zeka ve Manuel Düzenleme)"
-LYR_BTN_SELECT_TXT = "1. Söz Dosyası Seç (.txt)..."
-LYR_NO_TXT = "Henüz .txt söz dosyası seçilmedi."
+LYR_PAGE_TITLE = "Söz Çıkarma & Saniyeye Oturtma (Yapay Zeka ve Manuel Düzenleme)"
+LYR_BTN_SELECT_TXT = "1. Söz Dosyası Seç (.txt — İsteğe Bağlı)..."
+LYR_BTN_CLEAR_TXT = "Söz Dosyasını Kaldır (Yalnız Sesten Tahmin Et)"
+LYR_NO_TXT = "İsteğe bağlı: .txt seçilmezse yapay zeka sözleri şarkıdan kendi tahmin eder (%100 doğruluk garantisi yoktur)."
 LYR_TXT_FILTER = "Metin Dosyaları (*.txt)"
 LYR_TXT_INFO = "Söz Dosyası: {name}  |  Söz Satırı: {lyrics}  |  Etiket Satırı: {tags}"
 LYR_BTN_SELECT_AUDIO = "2. Şarkı Dosyası Seç..."
@@ -249,7 +253,17 @@ LYR_LANG_OPTIONS = (
     "İngilizce",
     "Diğer",
 )
-LYR_BTN_ALIGN_AI = "✨ Yapay Zeka (Gemini) ile Sözleri Zamanla"
+LYR_BTN_ALIGN_AI = "🤖 Elindeki Sözleri Saniyeye Oturt (Yapay Zeka)"
+LYR_BTN_TRANSCRIBE_AI = "✨ Şarkıdan Söz + Dakika/Saniye Tahmin Et (Yapay Zeka)"
+LYR_DRAFT_GROUP_TITLE = "Yapay Zekanın Bulduğu Taslak Sözler ve İnceleme Alanı"
+LYR_DRAFT_WARNING = (
+    "⚠ Dikkat: Yapay zekânın sesten tahmini %100 doğruluk garanti etmez; yanlış duyulan kelimeler veya "
+    "zaman kaymaları olabilir. Gönderim öncesi aşağıdan veya tablodaki 'Söz Satırı' sütununa çift tıklayıp düzeltebilirsiniz."
+)
+LYR_BTN_APPLY_DRAFT_TEXT = "✔ Düzenlenen Taslak Metni Tabloya Aktar"
+LYR_BTN_SAVE_TXT = "💾 Sözleri .txt İndir"
+LYR_BTN_APPLY_MOOD = "🎨 Önerilen Tema Renklerini Stüdyoya Uygula"
+LYR_MOOD_SUMMARY_FMT = "🎨 Müzik Havası / Tema Önerisi: {mood}  (Arka Plan: {bg} | Yazı: {fg})"
 
 LYR_COL_NO = "#"
 LYR_COL_START = "Başlangıç (Dk:Sn / Sn)"

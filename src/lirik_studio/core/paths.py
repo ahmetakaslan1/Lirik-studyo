@@ -43,6 +43,9 @@ ENV_PATH: Path = USER_DATA_DIR / ".env"
 
 ASSETS_DIR: Path = BUNDLE_ROOT / "assets"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
+ICONS_DIR: Path = ASSETS_DIR / "icons"
+APP_ICON_PNG: Path = ICONS_DIR / "lirik_studyo.png"
+APP_ICON_ICO: Path = ICONS_DIR / "lirik_studyo.ico"
 BUNDLED_BIN_DIR: Path = BUNDLE_ROOT / "bin"
 
 WORKSPACE_DIR: Path = USER_DATA_DIR / "workspace"

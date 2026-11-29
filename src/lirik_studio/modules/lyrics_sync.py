@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lirik_studio.ai.base import AIProvider, LyricLine
+from lirik_studio.ai.base import AIProvider, LyricLine, TranscribedLyricsResult
 from lirik_studio.ai.registry import get_ai_provider
 from lirik_studio.core.errors import ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
@@ -59,6 +59,46 @@ def align_lyrics_workflow(
     active_provider = provider or get_ai_provider()
     aligned = active_provider.align_lyrics(audio_path, alignable, language_hint=language_hint)
     return validate_aligned_lines(aligned, info.duration)
+
+
+def transcribe_lyrics_workflow(
+    audio_path: Path,
+    language_hint: str | None = None,
+    provider: AIProvider | None = None,
+) -> TranscribedLyricsResult:
+    """Yalnızca ses dosyasından AI taslak sözlerini, zamanlarını ve tema önerisini üretip doğrular."""
+    info = probe_media(audio_path)
+    active_provider = provider or get_ai_provider()
+    result = active_provider.transcribe_lyrics(audio_path, language_hint=language_hint)
+    cleaned: list[LyricLine] = []
+    for item in result.lines:
+        txt = item.text.strip()
+        if not txt:
+            continue
+        cleaned.append(
+            LyricLine(
+                index=len(cleaned),
+                text=txt,
+                start=item.start,
+                end=item.end,
+            )
+        )
+    if not cleaned:
+        raise ValidationError(
+            "Yapay zeka bu ses kaydında net söz tespit edemedi. "
+            "Söz .txt dosyası yükleyerek zamanlama yapmayı deneyebilirsiniz."
+        )
+    result.lines = validate_aligned_lines(cleaned, info.duration)
+    return result
+
+
+def save_lyrics_txt_file(lines: list[LyricLine], output_path: Path) -> Path:
+    """Düzenlenmiş söz satırlarını düz `.txt` olarak kaydeder."""
+    target = output_path if output_path.suffix.lower() == ".txt" else output_path.with_suffix(".txt")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    content = "\n".join(item.text.strip() for item in lines if item.text.strip()) + "\n"
+    target.write_text(content, encoding="utf-8")
+    return target
 
 
 def shift_single_line(

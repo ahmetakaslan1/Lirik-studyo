@@ -18,18 +18,24 @@ from dotenv import dotenv_values
 from google import genai
 from google.genai import types
 
-from lirik_studio.ai.base import LyricLine
+from lirik_studio.ai.base import LyricLine, TranscribedLyricsResult
 from lirik_studio.ai.usage_log import log_ai_usage
 from lirik_studio.core.app_config import AppConfig, load_app_config
 from lirik_studio.core.errors import ConfigError, UserFacingError, ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.paths import BUNDLE_ROOT, ENV_PATH
 
-_PROMPT_LOCAL = Path(__file__).resolve().parent / "prompts" / "align_lyrics.md"
+_PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+_BUNDLE_PROMPTS_DIR = BUNDLE_ROOT / "src" / "lirik_studio" / "ai" / "prompts"
 PROMPT_TEMPLATE_PATH = (
-    _PROMPT_LOCAL
-    if _PROMPT_LOCAL.exists()
-    else BUNDLE_ROOT / "src" / "lirik_studio" / "ai" / "prompts" / "align_lyrics.md"
+    _PROMPTS_DIR / "align_lyrics.md"
+    if (_PROMPTS_DIR / "align_lyrics.md").exists()
+    else _BUNDLE_PROMPTS_DIR / "align_lyrics.md"
+)
+TRANSCRIBE_PROMPT_PATH = (
+    _PROMPTS_DIR / "transcribe_lyrics.md"
+    if (_PROMPTS_DIR / "transcribe_lyrics.md").exists()
+    else _BUNDLE_PROMPTS_DIR / "transcribe_lyrics.md"
 )
 
 TIME_FORMAT_DESCRIPTIONS = {
@@ -77,6 +83,35 @@ def _build_response_schema(timestamp_format: str) -> dict:
             },
             "required": ["i", "start", "end"],
         },
+    }
+
+
+def _build_transcribe_schema(timestamp_format: str) -> dict:
+    time_type = (
+        {"type": "number"}
+        if timestamp_format == "seconds"
+        else {"type": "string"}
+    )
+    return {
+        "type": "object",
+        "properties": {
+            "mood_summary": {"type": "string"},
+            "suggested_bg_color": {"type": "string"},
+            "suggested_text_color": {"type": "string"},
+            "lines": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "start": time_type,
+                        "end": time_type,
+                        "text": {"type": "string"},
+                    },
+                    "required": ["start", "end", "text"],
+                },
+            },
+        },
+        "required": ["lines"],
     }
 
 
@@ -152,18 +187,9 @@ class GeminiProvider:
                 detail=type(exc).__name__,
             ) from exc
 
-    def align_lyrics(
-        self,
-        audio_path: Path,
-        lines: list[str],
-        language_hint: str | None = None,
-    ) -> list[LyricLine]:
-        """Şarkı sesini ve numaralı söz satırlarını Gemini'ye gönderip zamanlanmış liste döndürür."""
+    def _validate_and_upload_audio(self, client: genai.Client, audio_path: Path):
         if not audio_path.exists():
             raise ValidationError("Şarkı ses dosyası bulunamadı.", detail=str(audio_path))
-        if not lines:
-            raise ValidationError("Zamanlanacak söz satırı bulunamadı.")
-
         info = probe_media(audio_path)
         max_sec = self._config.ai.max_audio_minutes * 60.0
         if info.duration > max_sec:
@@ -171,7 +197,20 @@ class GeminiProvider:
                 f"Ses dosyası çok uzun ({info.duration / 60.0:.1f} dk). "
                 f"En fazla {self._config.ai.max_audio_minutes} dakikalık şarkılar desteklenir."
             )
+        with tempfile.TemporaryDirectory(prefix="lirik_ai_up_") as tmp:
+            safe_audio = Path(tmp) / f"audio{audio_path.suffix.lower() or '.mp3'}"
+            shutil.copy2(audio_path, safe_audio)
+            return client.files.upload(file=str(safe_audio))
 
+    def align_lyrics(
+        self,
+        audio_path: Path,
+        lines: list[str],
+        language_hint: str | None = None,
+    ) -> list[LyricLine]:
+        """Şarkı sesini ve numaralı söz satırlarını Gemini'ye gönderip zamanlanmış liste döndürür."""
+        if not lines:
+            raise ValidationError("Zamanlanacak söz satırı bulunamadı.")
         if not PROMPT_TEMPLATE_PATH.exists():
             raise ConfigError("Zamanlama prompt şablonu (align_lyrics.md) bulunamadı.")
 
@@ -185,10 +224,7 @@ class GeminiProvider:
         )
 
         client = self._create_client()
-        with tempfile.TemporaryDirectory(prefix="lirik_ai_up_") as tmp:
-            safe_audio = Path(tmp) / f"audio{audio_path.suffix.lower() or '.mp3'}"
-            shutil.copy2(audio_path, safe_audio)
-            uploaded = client.files.upload(file=str(safe_audio))
+        uploaded = self._validate_and_upload_audio(client, audio_path)
 
         started = time.time()
         try:
@@ -244,3 +280,79 @@ class GeminiProvider:
                 )
             )
         return result
+
+    def transcribe_lyrics(
+        self,
+        audio_path: Path,
+        language_hint: str | None = None,
+    ) -> TranscribedLyricsResult:
+        """Yalnızca şarkı sesini dinleyip taslak sözleri, zamanları ve isteğe bağlı tema önerisini çıkarır."""
+        if not TRANSCRIBE_PROMPT_PATH.exists():
+            raise ConfigError("Sesten söz çıkarma prompt şablonu (transcribe_lyrics.md) bulunamadı.")
+
+        time_fmt = self._config.ai.timestamp_format
+        template = TRANSCRIBE_PROMPT_PATH.read_text(encoding="utf-8")
+        prompt = (
+            template.replace("{{TIME_FORMAT_DESCRIPTION}}", TIME_FORMAT_DESCRIPTIONS[time_fmt])
+            .replace("{{LANGUAGE_HINT}}", language_hint or "belirtilmedi")
+        )
+
+        client = self._create_client()
+        uploaded = self._validate_and_upload_audio(client, audio_path)
+
+        started = time.time()
+        try:
+            response = client.models.generate_content(
+                model=self._config.ai.model,
+                contents=[uploaded, prompt],
+                config=types.GenerateContentConfig(
+                    temperature=self._config.ai.temperature,
+                    response_mime_type="application/json",
+                    response_json_schema=_build_transcribe_schema(time_fmt),
+                ),
+            )
+            elapsed = time.time() - started
+            usage = response.usage_metadata
+            log_ai_usage(
+                model=self._config.ai.model,
+                purpose="transcribe_lyrics",
+                prompt_tokens=getattr(usage, "prompt_token_count", None),
+                output_tokens=getattr(usage, "candidates_token_count", None),
+                duration_s=elapsed,
+            )
+            payload: dict = json.loads(response.text)
+        except UserFacingError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise UserFacingError(
+                "Sesten söz tahmini sırasında hata oluştu. Ayrıntılar logs/app.log dosyasında.",
+                detail=str(exc),
+            ) from exc
+        finally:
+            try:
+                client.files.delete(name=uploaded.name)
+            except Exception:  # noqa: BLE001
+                pass
+
+        parsed_lines: list[LyricLine] = []
+        for item in payload.get("lines") or []:
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            parsed_lines.append(
+                LyricLine(
+                    index=len(parsed_lines),
+                    text=text,
+                    start=parse_ai_timestamp(item.get("start")),
+                    end=parse_ai_timestamp(item.get("end")),
+                )
+            )
+
+        bg_raw = str(payload.get("suggested_bg_color") or "").strip()
+        fg_raw = str(payload.get("suggested_text_color") or "").strip()
+        return TranscribedLyricsResult(
+            lines=parsed_lines,
+            mood_summary=str(payload.get("mood_summary") or "").strip(),
+            suggested_bg_color=bg_raw if bg_raw.startswith("#") and len(bg_raw) == 7 else None,
+            suggested_text_color=fg_raw if fg_raw.startswith("#") and len(fg_raw) == 7 else None,
+        )

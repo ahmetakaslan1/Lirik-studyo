@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -30,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lirik_studio.ai.base import AIProvider, LyricLine
+from lirik_studio.ai.base import AIProvider, LyricLine, TranscribedLyricsResult
 from lirik_studio.core.app_state import AppState
 from lirik_studio.core.errors import UserFacingError
 from lirik_studio.core.ffmpeg_probe import probe_media
@@ -41,10 +42,12 @@ from lirik_studio.modules.lyrics_sync import (
     align_lyrics_workflow,
     export_aligned_lyrics,
     find_active_lyric_index,
+    save_lyrics_txt_file,
     set_line_end_from_player,
     set_line_start_from_player,
     shift_lines_from_index,
     shift_single_line,
+    transcribe_lyrics_workflow,
     validate_aligned_lines,
 )
 from lirik_studio.ui import strings_tr as S
@@ -59,7 +62,9 @@ def _fmt_table_time(sec: float | None) -> str:
 
 
 class LyricsSyncPage(QWidget):
-    """Yapay zeka ve manuel düzenleme destekli söz zamanlama ekranı."""
+    """Yapay zeka (hem TXT hizalama hem sesten sıfırdan tahmin) ve manuel düzenleme destekli söz ekranı."""
+
+    mood_theme_applied = Signal(str, str)
 
     def __init__(self, app_state: AppState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -73,6 +78,9 @@ class LyricsSyncPage(QWidget):
         self._last_exported_path: Path | None = None
         self._active_job: BackgroundJob | None = None
         self._active_highlight_lyric_idx: int = -1
+        self._syncing_table: bool = False
+        self._suggested_bg_color: str = ""
+        self._suggested_text_color: str = ""
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 12, 24, 16)
@@ -90,12 +98,16 @@ class LyricsSyncPage(QWidget):
         quota_lbl.setStyleSheet("color: #93c5fd; font-size: 12px;")
         root.addWidget(quota_lbl)
 
-        # 1. TXT ve Ses seçim satırları
+        # 1. TXT (isteğe bağlı) ve Ses seçim satırları
         txt_row = QHBoxLayout()
         self._btn_select_txt = QPushButton(S.LYR_BTN_SELECT_TXT, self)
+        self._btn_clear_txt = QPushButton(S.LYR_BTN_CLEAR_TXT, self)
+        self._btn_clear_txt.setVisible(False)
         self._lbl_txt_info = QLabel(S.LYR_NO_TXT, self)
+        self._lbl_txt_info.setWordWrap(True)
         self._lbl_txt_info.setStyleSheet("color: #cbd5e1;")
         txt_row.addWidget(self._btn_select_txt)
+        txt_row.addWidget(self._btn_clear_txt)
         txt_row.addWidget(self._lbl_txt_info, stretch=1)
         root.addLayout(txt_row)
 
@@ -133,6 +145,11 @@ class LyricsSyncPage(QWidget):
         self._player = MediaPlayerWidget(show_video=False, parent=self)
         root.addWidget(self._player)
 
+        # 3b. Yapay zeka taslak söz inceleme & düzenleme alanı (özellikle sesten tahmin modunda belirir)
+        self._draft_group = self._build_draft_review_group()
+        self._draft_group.setVisible(False)
+        root.addWidget(self._draft_group)
+
         # 4. Söz tablosu
         self.table = QTableWidget(0, 5, self)
         self.table.setHorizontalHeaderLabels(
@@ -140,8 +157,8 @@ class LyricsSyncPage(QWidget):
         )
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setMinimumHeight(210)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.table.setMinimumHeight(190)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -187,6 +204,7 @@ class LyricsSyncPage(QWidget):
         root.addWidget(self._lbl_status)
 
         self._btn_select_txt.clicked.connect(self._on_select_txt)
+        self._btn_clear_txt.clicked.connect(self.clear_lyrics_txt)
         self._btn_select_audio.clicked.connect(self._on_select_audio)
         self._chk_show_tags.toggled.connect(lambda _v: self._refresh_table())
         self._btn_align.clicked.connect(self._on_align_clicked)
@@ -194,7 +212,53 @@ class LyricsSyncPage(QWidget):
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
         self.table.cellClicked.connect(self._on_table_row_clicked)
+        self.table.cellChanged.connect(self._on_table_cell_changed)
         self._player.position_seconds_changed.connect(self._on_player_position_changed)
+
+    def _build_draft_review_group(self) -> QGroupBox:
+        grp = QGroupBox(S.LYR_DRAFT_GROUP_TITLE, self)
+        grp.setStyleSheet(
+            "QGroupBox { border: 1px solid #d97706; border-radius: 8px; margin-top: 8px; padding: 8px; }"
+        )
+        layout = QVBoxLayout(grp)
+        layout.setSpacing(6)
+
+        warn = QLabel(S.LYR_DRAFT_WARNING, grp)
+        warn.setWordWrap(True)
+        warn.setStyleSheet("color: #fcd34d; font-weight: bold; font-size: 12px;")
+        layout.addWidget(warn)
+
+        self._txt_draft_editor = QPlainTextEdit(grp)
+        self._txt_draft_editor.setMaximumHeight(92)
+        self._txt_draft_editor.setPlaceholderText("Yapay zekanın şarkıdan çıkardığı satırlar burada görünür; serbestçe düzeltebilirsiniz.")
+        self._txt_draft_editor.setStyleSheet(
+            "background-color: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 6px; font-size: 13px;"
+        )
+        layout.addWidget(self._txt_draft_editor)
+
+        btn_row = QHBoxLayout()
+        self._btn_apply_draft = QPushButton(S.LYR_BTN_APPLY_DRAFT_TEXT, grp)
+        self._btn_apply_draft.setStyleSheet("background-color: #1d4ed8; color: #ffffff; font-weight: bold; padding: 5px 10px;")
+        self._btn_apply_draft.clicked.connect(self.apply_draft_text_edits)
+
+        self._btn_save_txt = QPushButton(S.LYR_BTN_SAVE_TXT, grp)
+        self._btn_save_txt.clicked.connect(self._on_save_txt_clicked)
+
+        self._lbl_mood_hint = QLabel("", grp)
+        self._lbl_mood_hint.setWordWrap(True)
+        self._lbl_mood_hint.setStyleSheet("color: #c4b5fd; font-size: 12px;")
+        self._lbl_mood_hint.setVisible(False)
+
+        self._btn_apply_mood = QPushButton(S.LYR_BTN_APPLY_MOOD, grp)
+        self._btn_apply_mood.setVisible(False)
+        self._btn_apply_mood.clicked.connect(self._on_apply_mood_clicked)
+
+        btn_row.addWidget(self._btn_apply_draft)
+        btn_row.addWidget(self._btn_save_txt)
+        btn_row.addWidget(self._lbl_mood_hint, stretch=1)
+        btn_row.addWidget(self._btn_apply_mood)
+        layout.addLayout(btn_row)
+        return grp
 
     def _build_manual_edit_group(self) -> QGroupBox:
         grp = QGroupBox(S.LYR_EDIT_GROUP_TITLE, self)
@@ -261,6 +325,7 @@ class LyricsSyncPage(QWidget):
             return
 
         self._txt_path = path
+        self._last_exported_path = None
         self._parsed_entries = entries
         self._aligned_lines = [
             LyricLine(index=e.lyric_index or 0, text=e.text, start=None, end=None, issue=S.LYR_STATUS_UNCERTAIN)
@@ -272,6 +337,26 @@ class LyricsSyncPage(QWidget):
         self._lbl_txt_info.setText(
             S.LYR_TXT_INFO.format(name=path.name, lyrics=lyric_count, tags=tag_count)
         )
+        self._btn_clear_txt.setVisible(True)
+        self._draft_group.setVisible(False)
+        self._sync_draft_editor_from_lines()
+        self._refresh_table()
+        self._update_buttons()
+
+    def clear_lyrics_txt(self) -> None:
+        """Yüklü `.txt` söz dosyasını kaldırıp yalnız sesten yapay zekâ tahmin moduna geçer."""
+        self._txt_path = None
+        self._last_exported_path = None
+        self._parsed_entries = []
+        self._aligned_lines = []
+        self._suggested_bg_color = ""
+        self._suggested_text_color = ""
+        self._lbl_txt_info.setText(S.LYR_NO_TXT)
+        self._btn_clear_txt.setVisible(False)
+        self._draft_group.setVisible(False)
+        self._txt_draft_editor.clear()
+        self._lbl_mood_hint.setVisible(False)
+        self._btn_apply_mood.setVisible(False)
         self._refresh_table()
         self._update_buttons()
 
@@ -387,37 +472,117 @@ class LyricsSyncPage(QWidget):
 
     def _refresh_table(self, keep_row: int = -1) -> None:
         show_tags = self._chk_show_tags.isChecked()
-        self.table.setRowCount(0)
-        self._row_to_lyric_index.clear()
+        self._syncing_table = True
+        try:
+            self.table.setRowCount(0)
+            self._row_to_lyric_index.clear()
 
-        aligned_map = {item.index: item for item in self._aligned_lines}
+            aligned_map = {item.index: item for item in self._aligned_lines}
+            for entry in self._parsed_entries:
+                if entry.is_tag and not show_tags:
+                    continue
+                row = self.table.rowCount()
+                self.table.insertRow(row)
+                self._row_to_lyric_index.append(entry.lyric_index)
+
+                if entry.is_tag:
+                    cells = ["[Etiket]", "—", "—", entry.text, S.LYR_STATUS_TAG]
+                    color = QColor("#94a3b8")
+                    editable_lyric = False
+                else:
+                    lyr = aligned_map.get(entry.lyric_index or 0)
+                    start_txt = _fmt_table_time(lyr.start if lyr else None)
+                    end_txt = _fmt_table_time(lyr.end if lyr else None)
+                    text_val = lyr.text if lyr else entry.text
+                    status_txt = lyr.issue if (lyr and lyr.issue) else S.LYR_STATUS_OK
+                    cells = [f"#{entry.lyric_index}", start_txt, end_txt, text_val, status_txt]
+                    color = QColor("#f87171") if (lyr and lyr.issue) else QColor("#f8fafc")
+                    editable_lyric = True
+
+                for col, val in enumerate(cells):
+                    item = QTableWidgetItem(val)
+                    item.setForeground(color)
+                    if col == 3 and editable_lyric:
+                        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+                    else:
+                        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    if col in (0, 1, 2):
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    self.table.setItem(row, col, item)
+
+            if 0 <= keep_row < self.table.rowCount():
+                self.table.selectRow(keep_row)
+        finally:
+            self._syncing_table = False
+
+    def _on_table_cell_changed(self, row: int, col: int) -> None:
+        """Tablodaki 'Söz Satırı' hücresi düzenlendiğinde model ve taslak metin kutusunu günceller."""
+        if self._syncing_table or col != 3:
+            return
+        if not (0 <= row < len(self._row_to_lyric_index)):
+            return
+        lyr_idx = self._row_to_lyric_index[row]
+        cell = self.table.item(row, col)
+        if lyr_idx is None or cell is None:
+            return
+        new_text = cell.text().strip()
+        if not new_text:
+            return
+        for item in self._aligned_lines:
+            if item.index == lyr_idx:
+                item.text = new_text
+                break
         for entry in self._parsed_entries:
-            if entry.is_tag and not show_tags:
-                continue
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            self._row_to_lyric_index.append(entry.lyric_index)
+            if not entry.is_tag and entry.lyric_index == lyr_idx:
+                entry.text = new_text
+                break
+        self._last_exported_path = None
+        self._sync_draft_editor_from_lines()
 
-            if entry.is_tag:
-                cells = ["[Etiket]", "—", "—", entry.text, S.LYR_STATUS_TAG]
-                color = QColor("#94a3b8")
-            else:
-                lyr = aligned_map.get(entry.lyric_index or 0)
-                start_txt = _fmt_table_time(lyr.start if lyr else None)
-                end_txt = _fmt_table_time(lyr.end if lyr else None)
-                status_txt = (lyr.issue if lyr and lyr.issue else S.LYR_STATUS_OK)
-                cells = [f"#{entry.lyric_index}", start_txt, end_txt, entry.text, status_txt]
-                color = QColor("#f87171") if (lyr and lyr.issue) else QColor("#f8fafc")
+    def _sync_draft_editor_from_lines(self) -> None:
+        self._txt_draft_editor.setPlainText("\n".join(item.text for item in self._aligned_lines))
 
-            for col, val in enumerate(cells):
-                item = QTableWidgetItem(val)
-                item.setForeground(color)
-                if col in (0, 1, 2):
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.table.setItem(row, col, item)
+    def apply_draft_text_edits(self) -> int:
+        """Taslak metin kutusundaki düzeltilmiş satırları zamanlı tabloya uygular."""
+        raw_lines = [ln.strip() for ln in self._txt_draft_editor.toPlainText().splitlines() if ln.strip()]
+        if not raw_lines:
+            return 0
+        new_aligned: list[LyricLine] = []
+        new_parsed: list[ParsedLyricEntry] = []
+        for idx, txt in enumerate(raw_lines):
+            old = self._aligned_lines[idx] if idx < len(self._aligned_lines) else None
+            new_aligned.append(
+                LyricLine(
+                    index=idx,
+                    text=txt,
+                    start=old.start if old else None,
+                    end=old.end if old else None,
+                )
+            )
+            new_parsed.append(ParsedLyricEntry(raw_line_no=idx + 1, lyric_index=idx, text=txt, is_tag=False))
+        self._parsed_entries = new_parsed
+        self._last_exported_path = None
+        self.set_aligned_lines(new_aligned)
+        self._lbl_status.setText(f"Taslak düzenlemesi tabloya uygulandı ({len(new_aligned)} satır).")
+        return len(new_aligned)
 
-        if 0 <= keep_row < self.table.rowCount():
-            self.table.selectRow(keep_row)
+    def _on_save_txt_clicked(self) -> None:
+        self.apply_draft_text_edits()
+        if not self._aligned_lines:
+            return
+        ensure_runtime_dirs()
+        stem = (self._txt_path or self._audio_path or Path("sozler")).stem
+        save_str, _ = QFileDialog.getSaveFileName(
+            self, S.LYR_BTN_SAVE_TXT, str(EXPORTS_DIR / f"{stem}_sozler.txt"), S.LYR_TXT_FILTER
+        )
+        if save_str:
+            saved = save_lyrics_txt_file(self._aligned_lines, Path(save_str))
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=saved))
+
+    def _on_apply_mood_clicked(self) -> None:
+        if self._suggested_bg_color or self._suggested_text_color:
+            self.mood_theme_applied.emit(self._suggested_bg_color, self._suggested_text_color)
+            self._lbl_status.setText("Önerilen renk teması Çok Kanallı Stüdyo projesine uygulandı.")
 
     def _on_select_txt(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.LYR_BTN_SELECT_TXT, "", S.LYR_TXT_FILTER)
@@ -433,15 +598,19 @@ class LyricsSyncPage(QWidget):
         self.start_alignment_job()
 
     def start_alignment_job(self, provider: AIProvider | None = None) -> None:
-        if self._audio_path is None or not self._parsed_entries:
+        if self._audio_path is None:
             return
         aud = self._audio_path
+        has_txt = bool(self._parsed_entries) and self._txt_path is not None
         entries = list(self._parsed_entries)
         lang = self._combo_lang.currentText()
 
         def _task(progress_cb, _cancel_cb):
             progress_cb(15)
-            res = align_lyrics_workflow(aud, entries, language_hint=lang, provider=provider)
+            if has_txt:
+                res = align_lyrics_workflow(aud, entries, language_hint=lang, provider=provider)
+            else:
+                res = transcribe_lyrics_workflow(aud, language_hint=lang, provider=provider)
             progress_cb(100)
             return res
 
@@ -457,8 +626,36 @@ class LyricsSyncPage(QWidget):
 
     def _on_align_completed(self, result: object) -> None:
         self._set_busy(False)
-        if isinstance(result, list):
+        self._last_exported_path = None
+        if isinstance(result, TranscribedLyricsResult):
+            self._parsed_entries = [
+                ParsedLyricEntry(raw_line_no=i + 1, lyric_index=item.index, text=item.text, is_tag=False)
+                for i, item in enumerate(result.lines)
+            ]
+            self.set_aligned_lines(result.lines)
+            self._sync_draft_editor_from_lines()
+            self._draft_group.setVisible(True)
+            self._suggested_bg_color = result.suggested_bg_color or ""
+            self._suggested_text_color = result.suggested_text_color or ""
+            if result.mood_summary or self._suggested_bg_color or self._suggested_text_color:
+                self._lbl_mood_hint.setText(
+                    S.LYR_MOOD_SUMMARY_FMT.format(
+                        mood=result.mood_summary or "Müzik atmosferi",
+                        bg=self._suggested_bg_color or "Varsayılan",
+                        fg=self._suggested_text_color or "Beyaz",
+                    )
+                )
+                self._lbl_mood_hint.setVisible(True)
+                self._btn_apply_mood.setVisible(bool(self._suggested_bg_color or self._suggested_text_color))
+            else:
+                self._lbl_mood_hint.setVisible(False)
+                self._btn_apply_mood.setVisible(False)
+            self._lbl_status.setText(
+                f"Taslak söz + zamanlama hazırlandı ({len(result.lines)} satır). Lütfen kelimeleri kontrol edin."
+            )
+        elif isinstance(result, list):
             self.set_aligned_lines(result)
+            self._sync_draft_editor_from_lines()
             self._lbl_status.setText(f"Zamanlama tamamlandı ({len(result)} söz satırı).")
 
     def _on_export_clicked(self) -> None:
@@ -512,16 +709,28 @@ class LyricsSyncPage(QWidget):
             self._lbl_status.setText(S.STATUS_SENT_TO_STUDIO.format(name=self._last_exported_path.name))
 
     def _update_buttons(self) -> None:
-        has_both = self._audio_path is not None and bool(self._parsed_entries)
+        has_audio = self._audio_path is not None
+        has_txt = bool(self._parsed_entries) and self._txt_path is not None
         has_timed = any(item.start is not None and item.end is not None for item in self._aligned_lines)
-        self._btn_align.setEnabled(has_both)
+        if has_txt:
+            self._btn_align.setText(S.LYR_BTN_ALIGN_AI)
+            self._btn_align.setStyleSheet(
+                "background-color: #2563eb; color: #ffffff; font-weight: bold; padding: 7px 14px;"
+            )
+        else:
+            self._btn_align.setText(S.LYR_BTN_TRANSCRIBE_AI)
+            self._btn_align.setStyleSheet(
+                "background-color: #7c3aed; color: #ffffff; font-weight: bold; padding: 7px 14px;"
+            )
+        self._btn_align.setEnabled(has_audio)
         self._btn_export.setEnabled(has_timed)
         self._btn_send_studio.setEnabled(has_timed or self._last_exported_path is not None)
 
     def _set_busy(self, busy: bool) -> None:
         self._btn_select_txt.setEnabled(not busy)
+        self._btn_clear_txt.setEnabled(not busy)
         self._btn_select_audio.setEnabled(not busy)
-        self._btn_align.setEnabled(not busy and self._audio_path is not None and bool(self._parsed_entries))
+        self._btn_align.setEnabled(not busy and self._audio_path is not None)
         self._btn_cancel.setEnabled(busy)
         if busy:
             self._progress.setValue(0)

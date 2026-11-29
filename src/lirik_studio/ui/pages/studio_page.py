@@ -1631,6 +1631,22 @@ class StudioPage(QWidget):
             self._scene_dirty = True
             self._schedule_auto_preview()
 
+    def apply_suggested_theme(self, bg_color: str, text_color: str) -> None:
+        """Yapay zeka söz tahmini sonrasında önerilen arka plan ve altyazı rengini Stüdyoya uygular."""
+        changed = False
+        if bg_color.startswith("#") and len(bg_color) == 7:
+            self.project.settings.background_color = bg_color.upper()
+            self.btn_bg_color.setText(f"{S.STU_BTN_BG_COLOR} ({bg_color.upper()})")
+            changed = True
+        if text_color.startswith("#") and len(text_color) == 7 and self.project.subtitle_styles:
+            st = self.project.subtitle_styles[0]
+            st.primary_color = text_color.upper()
+            self.style_widget.apply_style(st)
+            changed = True
+        if changed:
+            self._scene_dirty = True
+            self._schedule_auto_preview()
+
     def _on_pick_bg_color(self) -> None:
         col = QColorDialog.getColor(
             QColor(self.project.settings.background_color),

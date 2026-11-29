@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +25,7 @@ from lirik_studio.core.app_config import AppConfig, load_app_config
 from lirik_studio.core.app_state import AppState
 from lirik_studio.core.errors import FFmpegMissingError, UserFacingError
 from lirik_studio.core.ffmpeg_probe import ensure_ffmpeg_binaries
+from lirik_studio.core.paths import APP_ICON_ICO, APP_ICON_PNG
 from lirik_studio.modules.studio_export import clear_studio_render_cache
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.home_screen import HomeScreen
@@ -51,6 +53,9 @@ class MainWindow(QMainWindow):
     def __init__(self, check_ffmpeg_on_startup: bool = True) -> None:
         super().__init__()
         self.setWindowTitle(S.APP_TITLE)
+        icon_path = APP_ICON_ICO if APP_ICON_ICO.exists() else APP_ICON_PNG
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1120, 720)
         self._apply_theme()
 
@@ -124,6 +129,7 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(self.stack, stretch=1)
 
         self.home_screen.module_selected.connect(self.open_module)
+        self.lyrics_sync_page.mood_theme_applied.connect(self.studio_page.apply_suggested_theme)
         self.projects_page.new_project_requested.connect(self._on_new_project_from_projects_page)
         self.projects_page.open_project_requested.connect(self._on_open_project_from_projects_page)
         self._load_config()

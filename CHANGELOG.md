@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## Faz 11 — Yalnız Sesten AI Söz + Zaman Tahmini, Düzenlenebilir Taslak İnceleme Alanı ve Studio Logosu (TAMAM, 2026-11-30, etiket: `faz-11-tamam`)
+
+- `assets/icons/lirik_studyo.ico` & `.png`, `main.py`, `ui/main_window.py`, `installer/lirik_studyo.spec` & `.iss`: Kullanıcının [Photo/studio.png](file:///c:/Software/Coding/Video%20Edit%20Maker/Photo/studio.png) görselinden çoklu boyutlu (`16–256px`) uygulama ve kurulum ikonu üretildi; pencere başlığı ve Windows görev çubuğu (`SetCurrentProcessExplicitAppUserModelID`) logolu hale getirildi.
+- `ai/base.py`, `ai/prompts/transcribe_lyrics.md`, `ai/gemini_provider.py` ve `modules/lyrics_sync.py`: Yalnızca şarkı sesinden kronolojik taslak söz, başlangıç/bitiş zamanı ve opsiyonel atmosfer/tema rengi önerisi çıkaran `transcribe_lyrics_workflow` + `save_lyrics_txt_file` eklendi.
+- `ui/home_screen.py`, `ui/strings_tr.py` ve `ui/pages/lyrics_sync_page.py`: Ana ekrandaki ilk baloncukta `.txt` olmadan sesten tahmin özelliği (%100 doğruluk garanti etmediği notuyla) duyuruldu. `LyricsSyncPage` çift modlu yapıldı (`.txt` yoksa otomatik *"✨ Şarkıdan Söz + Dakika/Saniye Tahmin Et"*); tahmin sonrası üstte sarı uyarı bandıyla **düzenlenebilir Taslak Sözler** kutusu, tabloda çift tıklanarak düzenlenebilir `Söz Satırı` sütunu, `.txt` indirme ve isteğe bağlı *"🎨 Önerilen Tema Renklerini Stüdyoya Uygula"* düğmesi eklendi.
+- `tests/test_phase11_ai_transcribe_and_logo.py`: Logo, sesten söz tahmini iş akışı, taslak/tablo düzenleme ve tema aktarımı testleriyle **48/48 test geçti**.
+
 ## Faz 10 — Bağımsız Windows Kurulum Paketi (`LirikStudyo_Kurulum.exe`) & İlk Açılış Otomatik Kurulumu (TAMAM, 2026-11-30, etiket: `faz-10-kurulum`)
 
 - `core/paths.py`, `core/app_config.py`, `core/ffmpeg_probe.py` ve `ai/gemini_provider.py`: Hem kaynak kod (`.py`) hem donmuş `.exe` (`sys.frozen`) modunda çift yönlü çalışma desteği eklendi. Kurulu modda salt-okunur varlıklar (`assets/fonts`, varsayılan `app_config.json`, `align_lyrics.md` ve paket içi `bin/ffmpeg.exe` + `ffprobe.exe`) paketten okunur; yazılabilir `.env`, düzenlenmiş `app_config.json`, `workspace/` ve `logs/` otomatik olarak `%LOCALAPPDATA%\LirikStudyo\` altında oluşturulur (uygulama içinden API anahtarı girildiğinde `.env` sıfırdan yaratılır).
