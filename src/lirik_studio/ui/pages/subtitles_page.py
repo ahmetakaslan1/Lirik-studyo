@@ -174,10 +174,6 @@ class SubtitlesPage(QWidget):
         self._subtitle_lines = lines
         self._lbl_sub_info.setText(S.SUB_FILE_INFO.format(name=path.name, count=len(lines)))
         self._btn_convert_sub.setEnabled(bool(lines))
-        self._btn_send_studio.setEnabled(bool(lines) or self._last_output_path is not None)
-        self._btn_send_studio.setText(
-            S.SUB_BTN_SEND_VIDEO_STUDIO if self._last_output_path is not None else S.SUB_BTN_SEND_SUB_STUDIO
-        )
         self._update_buttons()
 
     def _on_select_video(self) -> None:
@@ -283,8 +279,6 @@ class SubtitlesPage(QWidget):
                 self._player.toggle_play_pause()
             else:
                 self._last_output_path = result_path
-                self._player.load_media(result_path, known_duration_sec=self._video_duration)
-                self._btn_send_studio.setText(S.SUB_BTN_SEND_VIDEO_STUDIO)
                 self._btn_send_studio.setEnabled(True)
 
     def _on_job_failed(self, message_tr: str, _detail: str) -> None:
@@ -298,12 +292,12 @@ class SubtitlesPage(QWidget):
         self._lbl_status.setText(S.STATUS_CANCELLED)
 
     def _on_send_to_studio(self) -> None:
-        if self._last_output_path is not None:
-            self._app_state.video_ready_for_studio.emit(self._last_output_path)
-            self._lbl_status.setText(S.STATUS_SENT_TO_STUDIO.format(name=self._last_output_path.name))
-        elif self._subtitle_path is not None:
+        if self._subtitle_path is not None:
             self._app_state.subtitle_ready_for_studio.emit(self._subtitle_path)
             self._lbl_status.setText(S.STATUS_SENT_TO_STUDIO.format(name=self._subtitle_path.name))
+        elif self._last_output_path is not None:
+            self._app_state.video_ready_for_studio.emit(self._last_output_path)
+            self._lbl_status.setText(S.STATUS_SENT_TO_STUDIO.format(name=self._last_output_path.name))
 
     def _update_buttons(self) -> None:
         ready = self._video_path is not None and bool(self._subtitle_lines)

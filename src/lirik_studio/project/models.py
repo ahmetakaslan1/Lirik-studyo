@@ -25,7 +25,6 @@ class ProjectSettings:
     resolution: list[int] = field(default_factory=lambda: [1920, 1080])
     fps: int = 30
     background_color: str = "#000000"
-    scale_mode: str = "fit"  # "fit" (sığdır ve boşluğu arka plan rengiyle doldur) | "fill" (tam ekran kapla)
 
 
 @dataclass
@@ -231,7 +230,6 @@ class StudioProject:
             resolution=list(settings_raw.get("resolution", [1920, 1080])),
             fps=int(settings_raw.get("fps", 30)),
             background_color=str(settings_raw.get("background_color", "#000000")),
-            scale_mode=str(settings_raw.get("scale_mode", "fit")),
         )
         assets = [
             AssetItem(id=str(a["id"]), type=str(a["type"]), path=str(a["path"]))

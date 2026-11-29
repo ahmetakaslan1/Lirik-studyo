@@ -114,17 +114,6 @@ def format_ass_timestamp(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
 
 
-def compute_ass_play_res(video_width: int, video_height: int) -> tuple[int, int]:
-    """Önizleme (360p), 720p, 1080p ve 4K çıktılarda yazı boyutunun birebir aynı oranda
-    görünmesi için ASS sanal çözünürlüğünü her zaman 1080p yükseklik referansına normalize eder.
-    """
-    w = max(1, int(video_width or 1920))
-    h = max(1, int(video_height or 1080))
-    play_h = 1080
-    play_w = max(2, int(round(play_h * (w / h))))
-    return play_w, play_h
-
-
 def generate_ass_content(
     lines: list[SubtitleLine],
     style: SubtitleStyle,

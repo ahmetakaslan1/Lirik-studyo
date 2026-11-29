@@ -11,11 +11,11 @@ APP_SUBTITLE = "Yerel, Filigransız Lirik Video ve Medya Araçları"
 BTN_HOME = "← Ana Ekran"
 BTN_CANCEL = "İptal Et"
 BTN_SEND_TO_STUDIO = "Stüdyoya Gönder"
-BTN_PLAY = "▶ Oynat"
+BTN_PLAY = "▶ Oynat (Seçili Aralık)"
 BTN_PAUSE = "⏸ Duraklat"
-BTN_STOP = "⏹ Başa Dön"
+BTN_STOP = "⏹ Başlangıca Dön"
 BTN_FULLSCREEN = "⛶ Tam Ekran (F)"
-BTN_EXIT_FULLSCREEN = "⛶ Çık (Esc)"
+BTN_EXIT_FULLSCREEN = "⛶ Tam Ekrandan Çık (Esc)"
 BTN_SET_START_FROM_PLAYER = "Şu Anki Anı Başlangıç Yap"
 BTN_SET_END_FROM_PLAYER = "Şu Anki Anı Bitiş Yap"
 BTN_SET_SPLIT_FROM_PLAYER = "Şu Anki Anı Bölme Noktası Yap"
@@ -61,9 +61,8 @@ STATUS_COMPLETED = "İşlem tamamlandı: {path}"
 STATUS_SENT_TO_STUDIO = "Stüdyo projesine eklendi: {name}"
 STATUS_MODEL_BADGE = "Yapay Zeka: {provider} / {model}"
 
-BTN_DOWNLOAD_OUTPUT = "📋 Farklı Konuma Kopyala..."
-BTN_OPEN_FOLDER = "📂 Klasörde Göster"
-DLG_DOWNLOAD_SAVE_TITLE = "Dosyayı Farklı Konuma Kopyala / Kaydet"
+BTN_DOWNLOAD_OUTPUT = "⬇ Çıktıyı Bilgisayara İndir / Farklı Kaydet..."
+DLG_DOWNLOAD_SAVE_TITLE = "Dosyayı Bilgisayara İndir / Kaydet"
 
 DLG_ERROR_TITLE = "Hata"
 DLG_INFO_TITLE = "Bilgi"
@@ -170,10 +169,8 @@ SUB_LBL_FADE_OUT = "Çıkış Efekti (Fade-out ms):"
 
 SUB_LBL_PREVIEW_START = "Önizleme Başlangıcı:"
 SUB_BTN_PREVIEW = "▶ 5 sn Hızlı Önizleme Üret ve İzle"
-SUB_BTN_BURN_SAVE = "Altyazılı Videoyu Oluştur ve Kaydet"
+SUB_BTN_BURN_SAVE = "Altyazıyı Videoya Kalıcı Göm ve Kaydet"
 SUB_DLG_BURN_SAVE_TITLE = "Altyazılı Videoyu Kaydet"
-SUB_BTN_SEND_SUB_STUDIO = "Altyazıyı Stüdyoya Gönder"
-SUB_BTN_SEND_VIDEO_STUDIO = "Altyazılı Videoyu Stüdyoya Gönder"
 
 # Sözleri Saniyeye Oturtma Sayfası (SOZ-01..08, AI-01..03)
 BTN_AI_SETTINGS = "⚙ Yapay Zeka, API ve Kısayol Ayarları"
@@ -259,15 +256,12 @@ LYR_BTN_EXPORT = "⬇ Zamanlı Sözleri Bilgisayara İndir (.srt / .lrc / .vtt)"
 LYR_DLG_EXPORT_TITLE = "Zamanlanmış Sözleri Bilgisayara İndir / Kaydet"
 
 # Çok Kanallı Stüdyo Sayfası (STU-01..08, PRJ-01..02)
-STU_PAGE_TITLE = "Çok Kanallı Stüdyo"
+STU_PAGE_TITLE = "Çok Kanallı Stüdyo (Görsel + Video + Müzik + Altyazı Birleştirici)"
 STU_LBL_PROJECT_NAME = "Proje Adı:"
 STU_DEFAULT_PROJECT_NAME = "Yeni Lirik Klip"
-STU_LBL_RESOLUTION = "Çözünürlük:"
-STU_LBL_SCALE_MODE = "Kare Yerleşimi:"
-STU_SCALE_FIT = "Sığdır (Arka Plan Rengi)"
-STU_SCALE_FILL = "Tam Ekran Kapla (Kırp)"
-STU_BTN_BG_COLOR = "Arka Plan"
-STU_BTN_SAVE_PROJ = "💾 Projeyi Kaydet (.json)"
+STU_LBL_RESOLUTION = "Çıktı Çözünürlüğü:"
+STU_BTN_BG_COLOR = "Arka Plan Rengi Seç"
+STU_BTN_SAVE_PROJ = "💾 Projeyi Kaydet..."
 STU_BTN_OPEN_PROJ = "📂 Proje Aç..."
 STU_PROJ_FILTER = "Lirik Stüdyo Projesi (*.json)"
 
@@ -303,8 +297,8 @@ STU_LBL_TOTAL_VISUAL = (
     "Toplam Video Süresi (En Uzun Katman): {t_clock} ({t_sec:.1f} sn)  |  Klip: {count}"
 )
 
-STU_BTN_SWITCH_TO_TIMELINE = "🎬 Görünüm 2: Görsel Zaman Çizelgesi"
-STU_BTN_SWITCH_TO_CLASSIC = "📋 Görünüm 1: Klasik Liste"
+STU_BTN_SWITCH_TO_TIMELINE = "🎬 Görünüm 2'ye Geç: Görsel Zaman Çizelgesi (Clipchamp Modu)"
+STU_BTN_SWITCH_TO_CLASSIC = "📋 Görünüm 1'e Geç: Klasik Liste (Kolay Mod)"
 STU_VIEW_BADGE_CLASSIC = "Aktif Görünüm: 1. Klasik Liste (Kolay Mod)"
 STU_VIEW_BADGE_TIMELINE = "Aktif Görünüm: 2. Görsel Zaman Çizelgesi (Sürükle & Kırp Modu)"
 
@@ -316,8 +310,8 @@ STU_TL_ALL_MEDIA_FILTER = (
     "*.mp3 *.wav *.m4a *.flac *.srt *.lrc *.vtt)"
 )
 STU_TL_HINT_DRAG = (
-    "İpucu: Sağ kenardan süre ayarlayın, ortadan sürükleyip sıralayın, 🔇/🔊 ile sesi açıp kapatın, "
-    "[+]/mor rozetten geçiş seçin ve Delete ile silin."
+    "İpucu: Sağ kenardan süre ayarlayın, ortasından sürükleyip sıralayın, 🔇/🔊 ile video sesini açıp kapatın; "
+    "soldaki Geçişler'den klip arasına sürükleyip bırakın (silmek için Delete)."
 )
 STU_TL_ZOOM_IN = "🔍+ Yakınlaştır"
 STU_TL_ZOOM_OUT = "🔍− Uzaklaştır"
@@ -325,9 +319,7 @@ STU_TL_ZOOM_FIT = "↔ Sığdır"
 STU_TL_TRACK_SUB = "💬 Altyazı"
 STU_TL_TRACK_VIS = "🎬 Görsel/Video"
 STU_TL_TRACK_AUD = "🎵 Müzik"
-STU_TL_BLACK_GAP_TEXT = "■ Arka Plan {color} ({sec:.1f} sn — Müzik Devam Ediyor, Görsel Ekleyebilirsiniz)"
-STU_TL_HINT_TRANS_DRAG = "Geçişi seçip veya zaman çizelgesindeki klip arasına sürükleyip bırakın:"
-STU_STATUS_SCENE_DIRTY = "Sahne değişti — güncel videoyu izlemek için '▶ Oynat' veya '▶ Tüm Sahneyi Önizle'ye basın."
+STU_TL_BLACK_GAP_TEXT = "⬛ Siyah / Arka Plan ({sec:.1f} sn — Müzik Devam Ediyor, Görsel Ekleyebilirsiniz)"
 
 STU_BTN_SELECT_MUSIC = "Müzik Dosyası Seç..."
 STU_BTN_CLEAR_MUSIC = "Müziği Kaldır"
@@ -341,10 +333,17 @@ STU_BTN_CLEAR_SUB = "Altyazıyı Kaldır"
 STU_NO_SUB = "Henüz altyazı eklenmedi."
 STU_LBL_SUB_OFFSET = "Altyazı Zaman Kaydırma (±sn):"
 
-STU_BTN_PREVIEW_FULL = "▶ Tüm Sahneyi Önizle (Baştan Sona İzle)"
-STU_BTN_EXPORT_FMT = "⬇ Videoyu Oluştur ve Kaydet ({res} MP4)"
-STU_BTN_EXPORT_VIDEO = "⬇ Videoyu Oluştur ve Kaydet (1080p MP4)"
-STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Bilgisayara Oluştur ve Kaydet"
+STU_BTN_PREVIEW_FULL = "▶ Tüm Sahneyi Önizle"
+STU_CHK_AUTO_PREVIEW = "⚡ Değişiklikte Otomatik Önizle"
+STU_BTN_EXPORT_VIDEO_FMT = "⬇ Videoyu Bilgisayara İndir / Dışa Aktar ({res} MP4)"
+STU_BTN_EXPORT_VIDEO = STU_BTN_EXPORT_VIDEO_FMT.format(res="1080p")
+STU_LBL_TRANS_DUR_SHORT = "Geçiş Süresi (sn):"
+STU_TL_DROP_TRANS_HINT = (
+    "İpucu: Kliplerin sağ kenarından süreyi ayarlayın, ortasından sürükleyip sıralayın, "
+    "video üzerindeki 🔇/🔊 simgesiyle sesi açıp kapatın; soldaki Geçişler sekmesinden "
+    "bir geçişi klibin üstüne veya mor [⇄] kutusuna sürükleyip bırakabilirsiniz (silmek için Delete)."
+)
+STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Bilgisayara İndir / Kaydet"
 
 # Mevcut / Kayıtlı Projeler Sayfası (PRJ-01, PRJ-02)
 PRJ_PAGE_TITLE = "Mevcut ve Son Kayıtlı Projeler"

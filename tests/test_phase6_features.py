@@ -13,22 +13,23 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEventLoop, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QKeyEvent, QKeySequence  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QDropEvent, QKeyEvent, QKeySequence  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from lirik_studio.core.app_config import load_app_config, save_app_config  # noqa: E402
 from lirik_studio.core.ffmpeg_probe import probe_media  # noqa: E402
 from lirik_studio.core.ffmpeg_runner import run_ffmpeg_command  # noqa: E402
-from lirik_studio.formats.ass import SubtitleStyle, compute_ass_play_res, generate_ass_content  # noqa: E402
 from lirik_studio.formats.srt import SubtitleLine  # noqa: E402
 from lirik_studio.modules.studio_export import (  # noqa: E402
-    build_studio_ffmpeg_args,
+    _prepare_studio_ass_workdir,
     export_studio_project,
 )
+from lirik_studio.modules.subtitles import save_subtitle_file  # noqa: E402
 from lirik_studio.project.models import StudioProject  # noqa: E402
 from lirik_studio.ui.main_window import MainWindow  # noqa: E402
 from lirik_studio.ui.pages.ai_settings_dialog import AISettingsDialog  # noqa: E402
+from lirik_studio.ui.widgets.studio_timeline_widget import TRANSITION_MIME_TYPE  # noqa: E402
 
 
 def _get_qapp() -> QApplication:
@@ -162,7 +163,76 @@ def test_full_composite_preview_on_play_click(tmp_path: Path) -> None:
     loop.exec()
 
     assert studio._scene_dirty is False
+    assert studio._active_job is None
     assert abs(studio._last_preview_duration - 3.1) < 0.1
+
+    # İkinci düzenleme: Geçiş süresini 2.0 sn yap ve sürükle-bırak ile wiperight uygula -> tekrar dirty olup yeniden üretilebilmeli
+    studio.spin_tl_trans_dur.setValue(1.2)
+    clip_rects = studio.timeline_widget.canvas._clip_rects()
+    badge_center = clip_rects[0][2].center()  # type: ignore[union-attr]
+    mime = QMimeData()
+    mime.setData(TRANSITION_MIME_TYPE, b"wiperight")
+    drop_evt = QDropEvent(
+        QPointF(badge_center),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    studio.timeline_widget.canvas.dropEvent(drop_evt)
+    assert studio.project.tracks.visual[0].transition_out is not None
+    assert studio.project.tracks.visual[0].transition_out.type == "wiperight"
+    assert abs(studio.project.tracks.visual[0].transition_out.duration - 1.2) < 0.05
+
+    loop2 = QEventLoop()
+    studio._player.toggle_play_pause()
+    assert studio._active_job is not None
+    studio._active_job.finished.connect(loop2.quit)
+    QTimer.singleShot(20000, loop2.quit)
+    loop2.exec()
+    assert studio._scene_dirty is False
+    assert studio._active_job is None
+
+
+def test_subtitle_scaling_consistency_and_4k_resolution_export(tmp_path: Path) -> None:
+    """Önizleme (360p), 1080p ve 4K arasında altyazı font ölçeğinin tutarlı olduğunu ve 4K dışa aktarmayı doğrular."""
+    img = tmp_path / "resim_4k.png"
+    run_ffmpeg_command(
+        args=["-f", "lavfi", "-i", "color=c=0x1e293b:s=1280x720", "-frames:v", "1"],
+        output_path=img,
+    )
+    sub = save_subtitle_file(
+        tmp_path / "altyazi.srt",
+        [SubtitleLine(0.1, 0.9, "Ölçek testi satırı")],
+        fmt="srt",
+    )
+
+    proj = StudioProject(name="4K Testi")
+    proj.add_visual_clip(img, duration=1.0, transition_type="none", transition_duration=0.0)
+    proj.set_subtitle_track(sub, offset=0.0)
+
+    w_prev = tmp_path / "ass_prev"
+    w_4k = tmp_path / "ass_4k"
+    assert _prepare_studio_ass_workdir(w_prev, proj, 640, 360) is True
+    assert _prepare_studio_ass_workdir(w_4k, proj, 3840, 2160) is True
+
+    prev_ass = (w_prev / "sub.ass").read_text(encoding="utf-8-sig")
+    fourk_ass = (w_4k / "sub.ass").read_text(encoding="utf-8-sig")
+    assert "PlayResY: 1080" in prev_ass
+    assert "PlayResY: 1080" in fourk_ass
+    assert prev_ass == fourk_ass  # Önizleme ve 4K çıktı tamamen aynı göreli font boyutuna sahip
+
+    _get_qapp()
+    win = MainWindow(check_ffmpeg_on_startup=False)
+    studio = win.studio_page
+    studio.combo_res.setCurrentText("4K")
+    assert studio.project.settings.resolution == [3840, 2160]
+    assert "4K" in studio._btn_export.text()
+
+    proj.settings.resolution = [3840, 2160]
+    out_4k = export_studio_project(proj, tmp_path / "cikti_4k.mp4")
+    info_4k = probe_media(out_4k)
+    assert info_4k.width == 3840 and info_4k.height == 2160
 
 
 def test_customizable_shortcuts_save_and_reset_confirmation(tmp_path: Path) -> None:
@@ -196,53 +266,3 @@ def test_customizable_shortcuts_save_and_reset_confirmation(tmp_path: Path) -> N
     assert was_reset_yes is True
     assert dlg2.shortcut_edits["fullscreen"].keySequence().toString() == "F"
     assert dlg2.shortcut_edits["delete_item"].keySequence().toString() == "Del"
-
-
-def test_ass_font_scaling_4k_label_transitions_duration_and_fill_mode(tmp_path: Path) -> None:
-    """Önizleme vs 1080p/4K altyazı oranı tutarlılığını, geçiş süresini, 4K etiketini ve sığdır/kapla modunu doğrular."""
-    _get_qapp()
-    # 1. ASS PlayRes tutarlılığı (360p önizleme, 1080p ve 4K için aynı 1080p sanal yükseklik)
-    assert compute_ass_play_res(640, 360) == (1920, 1080)
-    assert compute_ass_play_res(1920, 1080) == (1920, 1080)
-    assert compute_ass_play_res(3840, 2160) == (1920, 1080)
-    ass_txt = generate_ass_content([SubtitleLine(0.0, 2.0, "Test")], SubtitleStyle(font_size=52), 1920, 1080)
-    assert "PlayResY: 1080" in ass_txt
-
-    # 2. Stüdyoda 4K seçimi, düğme metninin güncellenmesi ve sahne kirlenmesi (_scene_dirty)
-    win = MainWindow(check_ffmpeg_on_startup=False)
-    studio = win.studio_page
-    img1 = tmp_path / "r1.png"
-    img2 = tmp_path / "r2.png"
-    run_ffmpeg_command(args=["-f", "lavfi", "-i", "color=c=red:s=320x320", "-frames:v", "1"], output_path=img1)
-    run_ffmpeg_command(args=["-f", "lavfi", "-i", "color=c=blue:s=320x320", "-frames:v", "1"], output_path=img2)
-    studio.add_visual_files([img1, img2])
-
-    studio._scene_dirty = False
-    studio.combo_res.setCurrentText("4K")
-    assert studio.project.settings.resolution == [3840, 2160]
-    assert "4K MP4" in studio._btn_export.text()
-    assert studio._scene_dirty is True
-
-    # 3. Geçiş süresi (2.5 sn) ve sürükle-bırak ile geçiş değiştirme
-    studio._scene_dirty = False
-    studio._tl_trans_dur.setValue(2.5)
-    studio._on_timeline_transition_dropped(0, "wiperight")
-    tr0 = studio.project.tracks.visual[0].transition_out
-    assert tr0 is not None
-    assert tr0.type == "wiperight"
-    assert tr0.duration == 2.5
-    assert studio._scene_dirty is True
-
-    # 4. Kare Yerleşimi ("Tam Ekran Kapla / fill" vs "Sığdır / fit") FFmpeg filtre doğrulaması
-    idx_fill = studio.combo_scale_mode.findData("fill")
-    studio.combo_scale_mode.setCurrentIndex(idx_fill)
-    assert studio.project.settings.scale_mode == "fill"
-    args_fill, _ = build_studio_ffmpeg_args(studio.project, 1280, 720, 30)
-    fc_fill = args_fill[args_fill.index("-filter_complex") + 1]
-    assert "crop=1280:720" in fc_fill
-
-    # Medyam listesi sürükle-bırak sonrası sıra güncelleme kontrolü
-    studio._on_tl_media_rows_moved(None, 0, 0, None, 2)
-    moved_first = studio.project.get_asset(studio.project.tracks.visual[0].asset_id)
-    assert moved_first is not None and Path(moved_first.path).name == "r2.png"
-

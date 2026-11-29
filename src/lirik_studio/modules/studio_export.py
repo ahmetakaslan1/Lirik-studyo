@@ -22,7 +22,7 @@ from lirik_studio.core.errors import ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
 from lirik_studio.core.paths import FONTS_DIR
-from lirik_studio.formats.ass import SubtitleStyle, compute_ass_play_res, write_ass_file
+from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
 from lirik_studio.formats.srt import SubtitleLine
 from lirik_studio.modules.subtitles import load_subtitle_file
 from lirik_studio.project.models import AssetItem, StudioProject, VisualClip
@@ -90,7 +90,6 @@ def build_studio_ffmpeg_args(
     """Proje modelinden FFmpeg argüman listesini ve beklenen çıktı süresini üretir."""
     clip_pairs = _resolve_clip_assets(project)
     bg_hex = _ffmpeg_pad_color(project.settings.background_color)
-    scale_mode = getattr(project.settings, "scale_mode", "fit")
 
     # Klipleri hazırla (max_duration sınır varsa yalnızca o süreye yetecek klipleri al)
     active_pairs: list[tuple[VisualClip, AssetItem, float]] = []
@@ -114,16 +113,10 @@ def build_studio_ffmpeg_args(
                 input_args.extend(["-ss", f"{clip.trim_in:.3f}"])
             input_args.extend(["-t", f"{dur:.3f}", "-i", file_str])
 
-        if scale_mode == "fill":
-            base_norm = (
-                f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height},setsar=1"
-            )
-        else:
-            base_norm = (
-                f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
-            )
+        base_norm = (
+            f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
+        )
         if asset.type == "image" and clip.zoom:
             filter_parts.append(
                 f"{base_norm},"
@@ -324,8 +317,17 @@ def _prepare_studio_ass_workdir(
         if extra.exists() and extra.suffix.lower() in {".ttf", ".otf"}:
             shutil.copy2(extra, fonts_dir / extra.name)
 
-    ref_x, ref_y = compute_ass_play_res(width, height)
-    write_ass_file(work_dir / "sub.ass", shifted, style, play_res_x=ref_x, play_res_y=ref_y)
+    # Ön izleme (640x360), 720p, 1080p ve 4K çıktılarında yazı tipi boyutunun orantısal olarak
+    # birebir aynı görünmesi için sanal ASS çözünürlüğünü 1080p tabanlı sabitle.
+    canonical_res_y = 1080
+    canonical_res_x = max(640, int(round(canonical_res_y * width / max(1, height))))
+    write_ass_file(
+        work_dir / "sub.ass",
+        shifted,
+        style,
+        play_res_x=canonical_res_x,
+        play_res_y=canonical_res_y,
+    )
     return True
 
 
