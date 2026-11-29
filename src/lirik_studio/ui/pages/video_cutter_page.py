@@ -1,10 +1,7 @@
-"""Video Kesici / Kırpıcı arayüz sayfası (VID-01, VID-02, VID-03 ve VID-04).
+"""Video Kırpıcı & Birleştirici arayüz sayfası (VID-01, VID-02, VID-03, VID-04).
 
-İki yandan sürüklemeli dalga formu şeridi (`TrimBarWidget`) ve hem `DD:SS.s` hem
-`saniye` destekli kutular (`DualTimeInputWidget`) içerir. 3 sekmeyle çalışır:
-1) Aralık Kes (hassas yeniden kodlama veya hızlı kopyalama),
-2) Belirli saniyede ikiye böl,
-3) Seçilen aralıkları at ve kalanları birleştir.
+Varsayılan olarak "1. ✂ Aralık Kes" sekmesiyle açılır; ayrıca "2. İkiye Böl",
+"3. Aralıkları At ve Birleştir" ve "4. ➕ Çoklu Video Birleştirici" sekmelerini içerir.
 """
 from __future__ import annotations
 
@@ -31,17 +28,19 @@ from lirik_studio.core.job_runner import BackgroundJob
 from lirik_studio.core.paths import EXPORTS_DIR, ensure_runtime_dirs
 from lirik_studio.modules.video_cutter import (
     cut_video_range,
+    merge_video_files,
     remove_ranges_and_merge,
     split_video_at,
 )
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
+from lirik_studio.ui.widgets.merge_list_widget import MergeListWidget
 from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
 from lirik_studio.ui.widgets.trim_bar_widget import TrimBarWidget
 
 
 class VideoCutterPage(QWidget):
-    """Video kesme, bölme ve aralık çıkarıp birleştirme sayfası."""
+    """Video kesme, bölme, aralık çıkarıp birleştirme ve çoklu video birleştirme sayfası."""
 
     def __init__(self, app_state: AppState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -71,7 +70,6 @@ class VideoCutterPage(QWidget):
         self._player = MediaPlayerWidget(show_video=True, parent=self)
         root.addWidget(self._player)
 
-        # İki yandan sürüklemeli görsel kırpma şeridi
         self._trim_bar = TrimBarWidget(self)
         root.addWidget(self._trim_bar)
 
@@ -79,6 +77,7 @@ class VideoCutterPage(QWidget):
         self._tabs.addTab(self._build_range_tab(), S.VIDEO_TAB_RANGE)
         self._tabs.addTab(self._build_split_tab(), S.VIDEO_TAB_SPLIT)
         self._tabs.addTab(self._build_remove_tab(), S.VIDEO_TAB_REMOVE)
+        self._tabs.addTab(self._build_merger_tab(), S.VIDEO_TAB_MERGER)
         root.addWidget(self._tabs)
 
         bottom_row = QHBoxLayout()
@@ -104,10 +103,10 @@ class VideoCutterPage(QWidget):
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
 
-        self._spin_cut_start.valueChanged.connect(self._on_cut_spins_changed)
-        self._spin_cut_end.valueChanged.connect(self._on_cut_spins_changed)
-        self._spin_rem_start.valueChanged.connect(self._on_rem_spins_changed)
-        self._spin_rem_end.valueChanged.connect(self._on_rem_spins_changed)
+        self._spin_cut_start.valueChanged.connect(lambda _v: self._on_cut_spins_changed(True))
+        self._spin_cut_end.valueChanged.connect(lambda _v: self._on_cut_spins_changed(False))
+        self._spin_rem_start.valueChanged.connect(lambda _v: self._on_rem_spins_changed(True))
+        self._spin_rem_end.valueChanged.connect(lambda _v: self._on_rem_spins_changed(False))
         self._trim_bar.range_changed.connect(self._on_trim_bar_dragged)
         self._trim_bar.seek_requested.connect(self._player.seek_to_seconds)
         self._player.position_seconds_changed.connect(self._trim_bar.set_playhead)
@@ -207,6 +206,22 @@ class VideoCutterPage(QWidget):
         layout.addLayout(act_row)
         return tab
 
+    def _build_merger_tab(self) -> QWidget:
+        tab = QWidget(self)
+        layout = QVBoxLayout(tab)
+        self._merge_list = MergeListWidget(is_video=True, parent=tab)
+        layout.addWidget(self._merge_list)
+
+        self._btn_merge_videos = QPushButton(S.VIDEO_BTN_MERGE_SAVE, tab)
+        self._btn_merge_videos.setEnabled(False)
+        self._btn_merge_videos.clicked.connect(self._on_merge_videos_clicked)
+        layout.addWidget(self._btn_merge_videos)
+
+        self._merge_list.items_changed.connect(
+            lambda count: self._btn_merge_videos.setEnabled(count >= 2)
+        )
+        return tab
+
     def load_file(self, path: Path) -> None:
         try:
             info = probe_media(path)
@@ -241,30 +256,36 @@ class VideoCutterPage(QWidget):
         self._remove_ranges.clear()
         self._list_remove.clear()
         self._player.load_media(path, known_duration_sec=info.duration)
+        self._player.set_playback_bounds(0.0, info.duration, jump_to_start=True)
         self._set_action_buttons_enabled(True)
         self._lbl_status.setText(S.STATUS_READY)
 
-    def _on_cut_spins_changed(self, _val: float) -> None:
+    def _on_cut_spins_changed(self, start_changed: bool = False) -> None:
         if self._syncing_range or self._tabs.currentIndex() != 0:
             return
+        s, e = self._spin_cut_start.value(), self._spin_cut_end.value()
         self._syncing_range = True
         try:
-            self._trim_bar.set_range(self._spin_cut_start.value(), self._spin_cut_end.value())
+            self._trim_bar.set_range(s, e)
+            self._player.set_playback_bounds(s, e, jump_to_start=start_changed)
         finally:
             self._syncing_range = False
 
-    def _on_rem_spins_changed(self, _val: float) -> None:
+    def _on_rem_spins_changed(self, start_changed: bool = False) -> None:
         if self._syncing_range or self._tabs.currentIndex() != 2:
             return
+        s, e = self._spin_rem_start.value(), self._spin_rem_end.value()
         self._syncing_range = True
         try:
-            self._trim_bar.set_range(self._spin_rem_start.value(), self._spin_rem_end.value())
+            self._trim_bar.set_range(s, e)
+            self._player.set_playback_bounds(s, e, jump_to_start=start_changed)
         finally:
             self._syncing_range = False
 
     def _on_trim_bar_dragged(self, start_sec: float, end_sec: float) -> None:
         if self._syncing_range:
             return
+        prev_start = self._spin_cut_start.value()
         self._syncing_range = True
         try:
             tab_idx = self._tabs.currentIndex()
@@ -280,6 +301,9 @@ class VideoCutterPage(QWidget):
                 self._spin_cut_end.setValue(end_sec)
                 self._spin_rem_start.setValue(start_sec)
                 self._spin_rem_end.setValue(end_sec)
+            self._player.set_playback_bounds(
+                start_sec, end_sec, jump_to_start=abs(start_sec - prev_start) > 0.01
+            )
         finally:
             self._syncing_range = False
 
@@ -348,6 +372,25 @@ class VideoCutterPage(QWidget):
         src, out, ranges = self._input_path, Path(save_str), list(self._remove_ranges)
         self._run_job(lambda p, c: remove_ranges_and_merge(src, out, ranges, p, c))
 
+    def _on_merge_videos_clicked(self) -> None:
+        paths = self._merge_list.ordered_paths()
+        if len(paths) < 2:
+            return
+        ensure_runtime_dirs()
+        save_str, _ = QFileDialog.getSaveFileName(
+            self,
+            S.VIDEO_DLG_MERGE_SAVE_TITLE,
+            str(EXPORTS_DIR / f"{paths[0].stem}_coklu_birlesik.mp4"),
+            S.VIDEO_SAVE_FILTER,
+        )
+        if not save_str:
+            return
+        self.start_merge_videos_job(paths, Path(save_str))
+
+    def start_merge_videos_job(self, input_paths: list[Path], output_path: Path) -> None:
+        paths = list(input_paths)
+        self._run_job(lambda p, c: merge_video_files(paths, output_path, p, c))
+
     def _run_job(self, task_fn) -> None:
         self._player.stop()
         self._set_busy(True)
@@ -398,6 +441,7 @@ class VideoCutterPage(QWidget):
     def _set_busy(self, busy: bool) -> None:
         self._btn_select.setEnabled(not busy)
         self._set_action_buttons_enabled(not busy and self._input_path is not None)
+        self._btn_merge_videos.setEnabled(not busy and len(self._merge_list.ordered_paths()) >= 2)
         self._btn_cancel.setEnabled(busy)
         if busy:
             self._progress.setValue(0)

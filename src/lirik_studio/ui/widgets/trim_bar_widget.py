@@ -61,10 +61,14 @@ class _WaveformTrimCanvas(QWidget):
             return
         self._start_sec = max(0.0, min(start_sec, self._duration))
         self._end_sec = max(self._start_sec, min(end_sec, self._duration))
+        self._playhead_sec = max(self._start_sec, min(self._playhead_sec, self._end_sec))
         self.update()
 
     def set_playhead(self, seconds: float) -> None:
-        self._playhead_sec = max(0.0, min(seconds, self._duration))
+        if self._duration <= 0:
+            self._playhead_sec = 0.0
+        else:
+            self._playhead_sec = max(self._start_sec, min(seconds, self._end_sec))
         self.update()
 
     def _track_rect(self) -> QRectF:
@@ -125,13 +129,15 @@ class _WaveformTrimCanvas(QWidget):
         painter.drawLine(QPointF(start_x, track.top()), QPointF(end_x, track.top()))
         painter.drawLine(QPointF(start_x, track.bottom()), QPointF(end_x, track.bottom()))
 
-        # 5. Dosya adı (üst ortada) ve seçili süre (alt ortada)
+        # 5. Dosya adı (seçili kutunun üst ortasında) ve seçili süre (seçili kutunun alt ortasında)
         font_small = QFont("Segoe UI", 9, QFont.Weight.Bold)
         painter.setFont(font_small)
+        box_w = max(60.0, end_x - start_x)
+        box_left = min(max(track.left(), start_x), track.right() - box_w)
         if self._file_title:
             painter.setPen(QColor("#38bdf8"))
             painter.drawText(
-                QRectF(track.left() + 12, track.top() + 4, track.width() - 24, 18),
+                QRectF(box_left + 6, track.top() + 4, box_w - 12, 18),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                 self._file_title,
             )
@@ -140,7 +146,7 @@ class _WaveformTrimCanvas(QWidget):
             sel_dur = max(0.0, self._end_sec - self._start_sec)
             painter.setPen(QColor("#e2e8f0"))
             painter.drawText(
-                QRectF(track.left() + 12, track.bottom() - 19, track.width() - 24, 17),
+                QRectF(box_left + 6, track.bottom() - 19, box_w - 12, 17),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
                 seconds_to_clock_text(sel_dur),
             )
@@ -207,9 +213,10 @@ class _WaveformTrimCanvas(QWidget):
             self._drag_mode = "end"
         else:
             self._drag_mode = "playhead"
-            clicked_sec = self._x_to_sec(mx, track)
-            self.set_playhead(clicked_sec)
-            self.seek_clicked.emit(clicked_sec)
+            raw_sec = self._x_to_sec(mx, track)
+            clamped_sec = max(self._start_sec, min(raw_sec, self._end_sec))
+            self.set_playhead(clamped_sec)
+            self.seek_clicked.emit(clamped_sec)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         track = self._track_rect()
@@ -229,15 +236,22 @@ class _WaveformTrimCanvas(QWidget):
         min_gap = 0.1
         if self._drag_mode == "start":
             self._start_sec = min(sec, max(0.0, self._end_sec - min_gap))
+            # Sol tutamacı çektiğimizde oynatma başlangıcı da oraya gelsin
+            self._playhead_sec = self._start_sec
             self.update()
             self.range_dragged.emit(self._start_sec, self._end_sec)
+            self.seek_clicked.emit(self._start_sec)
         elif self._drag_mode == "end":
             self._end_sec = max(sec, min(self._duration, self._start_sec + min_gap))
+            if self._playhead_sec > self._end_sec:
+                self._playhead_sec = self._end_sec
+                self.seek_clicked.emit(self._end_sec)
             self.update()
             self.range_dragged.emit(self._start_sec, self._end_sec)
         elif self._drag_mode == "playhead":
-            self.set_playhead(sec)
-            self.seek_clicked.emit(sec)
+            clamped_sec = max(self._start_sec, min(sec, self._end_sec))
+            self.set_playhead(clamped_sec)
+            self.seek_clicked.emit(clamped_sec)
 
     def mouseReleaseEvent(self, _event: QMouseEvent) -> None:  # noqa: N802
         self._drag_mode = None

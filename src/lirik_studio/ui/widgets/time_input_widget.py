@@ -61,7 +61,7 @@ class ClockTimeSpinBox(QDoubleSpinBox):
         self.setSingleStep(0.5)
         self.setRange(0.0, 36000.0)
         self.setToolTip(S.TIME_TOOLTIP_MMSS)
-        self.setMinimumWidth(96)
+        self.setMinimumWidth(114)
         self.setStyleSheet(
             "font-weight: bold; color: #f8fafc; background-color: #0f172a; "
             "border: 1px solid #3b82f6; border-radius: 6px; padding: 4px 8px;"
@@ -111,7 +111,7 @@ class DualTimeInputWidget(QWidget):
         self.seconds_spin.setSingleStep(0.5)
         self.seconds_spin.setSuffix(S.TIME_SUFFIX_SECONDS)
         self.seconds_spin.setToolTip(S.TIME_TOOLTIP_SEC)
-        self.seconds_spin.setMinimumWidth(92)
+        self.seconds_spin.setMinimumWidth(110)
 
         layout.addWidget(self.clock_spin)
         layout.addWidget(self.seconds_spin)

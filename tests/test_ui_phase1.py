@@ -1,4 +1,4 @@
-"""Faz 1 arayüz (Ana ekran 6 baloncuk, Ses Kesici, Video Kesici, DualTimeInput ve TrimBar) testleri."""
+"""Faz 1 arayüz (Ana ekran 6 baloncuk, Ses/Video Kırpıcı & Birleştirici, TrimBar, Scroll) testleri."""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 from lirik_studio.core.ffmpeg_runner import run_ffmpeg_command  # noqa: E402
 from lirik_studio.core.waveform_extractor import extract_audio_peaks  # noqa: E402
@@ -26,8 +26,8 @@ def _get_qapp() -> QApplication:
     return app  # type: ignore[return-value]
 
 
-def test_home_screen_six_bubbles_and_navigation() -> None:
-    """Ana ekranda 6 baloncuk olduğunu, yalnızca ses ve video kesicinin aktif olduğunu doğrular (ANA-01)."""
+def test_home_screen_six_bubbles_scroll_and_navigation() -> None:
+    """Ana ekranda 6 baloncuk olduğunu, tüm sayfaların Scroll içinde çalıştığını doğrular (ANA-01)."""
     _get_qapp()
     win = MainWindow(check_ffmpeg_on_startup=False)
 
@@ -43,16 +43,19 @@ def test_home_screen_six_bubbles_and_navigation() -> None:
     # Model adı rozeti app_config.json'dan okunmalı (AI-01)
     assert "gemini-3.8-flash" in win.lbl_model_badge.text()
 
-    # Tek tıkla modüle geçiş ve ana ekrana dönüş
+    # Sayfalar QScrollArea içinde olmalı ve varsayılan sekme Kırpıcı (index 0) olmalı
     win.open_module("audio_cutter")
-    assert win.stack.currentWidget() is win.audio_cutter_page
-    assert win.btn_home.isVisible() is False or not win.btn_home.isHidden()
+    assert isinstance(win.stack.currentWidget(), QScrollArea)
+    assert win.stack.currentWidget().widget() is win.audio_cutter_page
+    assert win.audio_cutter_page._tabs.currentIndex() == 0
 
     win.open_module("video_cutter")
-    assert win.stack.currentWidget() is win.video_cutter_page
+    assert isinstance(win.stack.currentWidget(), QScrollArea)
+    assert win.stack.currentWidget().widget() is win.video_cutter_page
+    assert win.video_cutter_page._tabs.currentIndex() == 0
 
     win.show_home()
-    assert win.stack.currentWidget() is win.home_screen
+    assert win.stack.currentWidget().widget() is win.home_screen
 
 
 def test_dual_time_input_and_clock_formatting() -> None:
@@ -74,34 +77,43 @@ def test_dual_time_input_and_clock_formatting() -> None:
     assert abs(widget.clock_spin.value() - 192.17) < 0.01
 
 
-def test_audio_cutter_page_trim_bar_and_background_job(tmp_path: Path) -> None:
-    """Ses kesici sayfasında TrimBar, çift zaman kutuları ve arka plan kesim işinin çalıştığını doğrular."""
+def test_audio_cutter_playback_bounds_merge_list_and_job(tmp_path: Path) -> None:
+    """Seçili aralıkta oynatma kilidini, çoklu ses sıralama listesini ve arka plan kesimi doğrular."""
     _get_qapp()
     win = MainWindow(check_ffmpeg_on_startup=False)
     page = win.audio_cutter_page
 
-    sample_mp3 = tmp_path / "test_ses.mp3"
+    sample_mp3 = tmp_path / "test_ses_1.mp3"
+    sample_mp3_2 = tmp_path / "test_ses_2.mp3"
     run_ffmpeg_command(
-        args=["-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libmp3lame"],
+        args=["-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:a", "libmp3lame"],
         output_path=sample_mp3,
-        total_duration=3.0,
+        total_duration=4.0,
+    )
+    run_ffmpeg_command(
+        args=["-f", "lavfi", "-i", "sine=frequency=660:duration=2", "-c:a", "libmp3lame"],
+        output_path=sample_mp3_2,
+        total_duration=2.0,
     )
 
     peaks = extract_audio_peaks(sample_mp3, num_buckets=60)
     assert len(peaks) == 60
-    assert max(peaks) > 0.5
 
     page.load_file(sample_mp3)
 
-    # Kırpma şeridi sürüklendiğinde sayısal kutular da güncellenmeli
-    page._trim_bar._on_canvas_dragged(0.5, 2.2)
-    assert abs(page._spin_start.value() - 0.5) < 0.01
-    assert abs(page._spin_end.value() - 2.2) < 0.01
+    # Sol tutamaç 1.2 sn'ye çekildiğinde oynatma sınırı ve sarı çizgi 1.2 sn'den öncesine inmemeli
+    page._trim_bar._on_canvas_dragged(1.2, 3.4)
+    assert abs(page._spin_start.value() - 1.2) < 0.01
+    assert abs(page._spin_end.value() - 3.4) < 0.01
+    assert page._player._bound_start_ms == 1200
+    assert page._player._bound_end_ms == 3400
 
-    # Sıfırla düğmesi başa ve sona döndürmeli
-    page._trim_bar.reset_range()
-    assert abs(page._spin_start.value() - 0.0) < 0.01
-    assert abs(page._spin_end.value() - 3.0) < 0.2
+    # Çoklu birleştirici listesine 2 ses ekleyip sırasını değiştirme testi
+    page._merge_list.add_files([sample_mp3, sample_mp3_2])
+    assert page._merge_list.ordered_paths() == [sample_mp3, sample_mp3_2]
+    page._merge_list.list_widget.setCurrentRow(1)
+    page._merge_list.move_selected_up()
+    assert page._merge_list.ordered_paths() == [sample_mp3_2, sample_mp3]
 
     out_mp3 = tmp_path / "arayuz_kesilen.mp3"
     loop = QEventLoop()

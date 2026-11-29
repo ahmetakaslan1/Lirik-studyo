@@ -84,3 +84,74 @@ def cut_audio(
         cancel_check=cancel_check,
     )
     return target_path
+
+
+def merge_audio_files(
+    input_paths: list[Path],
+    output_path: Path,
+    output_format: str | None = None,
+    progress_callback: ProgressCallback | None = None,
+    cancel_check: CancelCheck | None = None,
+) -> Path:
+    """Birden fazla ses dosyasını verilen sırayla tek bir ses dosyasında birleştirir."""
+    if len(input_paths) < 2:
+        raise ValidationError("Birleştirmek için en az 2 ses dosyası seçmelisiniz.")
+
+    total_duration = 0.0
+    for path in input_paths:
+        if not path.exists():
+            raise ValidationError(f"Ses dosyası bulunamadı: {path.name}", detail=str(path))
+        if path.suffix.lower() not in SUPPORTED_INPUT_AUDIO_EXTS:
+            raise ValidationError(
+                f"Desteklenmeyen ses dosyası: {path.name}",
+                detail=f"Uzantı: {path.suffix}",
+            )
+        info = probe_media(path)
+        total_duration += max(0.0, info.duration)
+
+    fmt = (output_format or output_path.suffix.lstrip(".") or "mp3").lower()
+    if fmt not in SUPPORTED_OUTPUT_AUDIO_FORMATS:
+        raise ValidationError(
+            "Çıktı formatı yalnızca 'mp3' veya 'wav' olabilir.",
+            detail=f"Format: {fmt}",
+        )
+
+    target_path = output_path.with_suffix(f".{fmt}")
+    input_args: list[str] = []
+    filter_parts: list[str] = []
+    concat_inputs: list[str] = []
+
+    for idx, path in enumerate(input_paths):
+        input_args.extend(["-i", str(path)])
+        # Farklı örnekleme hızı veya kanal sayısına sahip sesleri ortak biçime normalize et
+        filter_parts.append(
+            f"[{idx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+            f"asetpts=PTS-STARTPTS[a{idx}]"
+        )
+        concat_inputs.append(f"[a{idx}]")
+
+    count = len(input_paths)
+    filter_parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=0:a=1[aout]")
+
+    codec_args = (
+        ["-c:a", "libmp3lame", "-q:a", "2"]
+        if fmt == "mp3"
+        else ["-c:a", "pcm_s16le"]
+    )
+
+    args = [
+        *input_args,
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "[aout]",
+        "-vn",
+        *codec_args,
+    ]
+    run_ffmpeg_command(
+        args=args,
+        output_path=target_path,
+        total_duration=total_duration,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
+    )
+    return target_path
+

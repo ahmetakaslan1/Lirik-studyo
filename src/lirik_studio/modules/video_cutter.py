@@ -242,3 +242,84 @@ def remove_ranges_and_merge(
         cancel_check=cancel_check,
     )
     return output_path
+
+
+def merge_video_files(
+    input_paths: list[Path],
+    output_path: Path,
+    progress_callback: ProgressCallback | None = None,
+    cancel_check: CancelCheck | None = None,
+) -> Path:
+    """Birden fazla video dosyasını verilen sırayla tek MP4 dosyasında birleştirir."""
+    if len(input_paths) < 2:
+        raise ValidationError("Birleştirmek için en az 2 video dosyası seçmelisiniz.")
+
+    infos = []
+    total_duration = 0.0
+    for path in input_paths:
+        if not path.exists():
+            raise ValidationError(f"Video dosyası bulunamadı: {path.name}", detail=str(path))
+        info = probe_media(path)
+        if info.duration <= 0:
+            raise ValidationError(f"Video süresi okunamadı: {path.name}")
+        infos.append(info)
+        total_duration += info.duration
+
+    # İlk videonun çözünürlüğünü (yoksa 1920x1080) ve 30 fps'i hedef al
+    target_w = infos[0].width or 1920
+    target_h = infos[0].height or 1080
+    # Çift sayı (yuv420p uyumu) garantisi
+    target_w += target_w % 2
+    target_h += target_h % 2
+    target_fps = 30
+
+    any_audio = any(inf.audio_codec is not None for inf in infos)
+    input_args: list[str] = []
+    filter_parts: list[str] = []
+    concat_inputs: list[str] = []
+
+    for idx, (path, info) in enumerate(zip(input_paths, infos)):
+        input_args.extend(["-i", str(path)])
+        filter_parts.append(
+            f"[{idx}:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,"
+            f"setsar=1,fps={target_fps},format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+        )
+        concat_inputs.append(f"[v{idx}]")
+
+        if any_audio:
+            if info.audio_codec is not None:
+                filter_parts.append(
+                    f"[{idx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+                    f"asetpts=PTS-STARTPTS[a{idx}]"
+                )
+            else:
+                # Sessiz klip varsa senkron bozulmasın diye süresi kadar sessiz kanal üret
+                filter_parts.append(
+                    f"anullsrc=channel_layout=stereo:sample_rate=44100:d={info.duration:.3f}[a{idx}]"
+                )
+            concat_inputs.append(f"[a{idx}]")
+
+    count = len(input_paths)
+    if any_audio:
+        filter_parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=1[vout][aout]")
+        map_args = ["-map", "[vout]", "-map", "[aout]"]
+    else:
+        filter_parts.append(f"{''.join(concat_inputs)}concat=n={count}:v=1:a=0[vout]")
+        map_args = ["-map", "[vout]"]
+
+    args = [
+        *input_args,
+        "-filter_complex", ";".join(filter_parts),
+        *map_args,
+        *_get_encoding_args(fast_copy=False, has_audio=any_audio),
+    ]
+    run_ffmpeg_command(
+        args=args,
+        output_path=output_path,
+        total_duration=total_duration,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
+    )
+    return output_path
+

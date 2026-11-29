@@ -8,10 +8,11 @@ import pytest
 
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import run_ffmpeg_command
-from lirik_studio.modules.audio_cutter import cut_audio
+from lirik_studio.modules.audio_cutter import cut_audio, merge_audio_files
 from lirik_studio.modules.video_cutter import (
     compute_kept_segments,
     cut_video_range,
+    merge_video_files,
     remove_ranges_and_merge,
     split_video_at,
 )
@@ -74,6 +75,15 @@ def test_audio_cutter_mp3_and_wav_in_turkish_dir(tmp_path: Path) -> None:
     assert abs(probe_media(out_mp3).duration - 2.0) < 0.25
     assert abs(probe_media(out_wav).duration - 1.5) < 0.25
 
+    # Çoklu ses birleştirme (2.0 sn + 1.5 sn = ~3.5 sn)
+    merged_mp3 = merge_audio_files(
+        [out_mp3, out_wav],
+        work_dir / "coklu_birlesik_ses.mp3",
+        output_format="mp3",
+    )
+    assert merged_mp3.exists()
+    assert abs(probe_media(merged_mp3).duration - 3.5) < 0.35
+
 
 def test_video_cutter_cut_split_and_remove_ranges(tmp_path: Path) -> None:
     """Video kesicinin kesme (VID-01), bölme (VID-02) ve aralık atıp birleştirme (VID-03) işlevlerini doğrular."""
@@ -125,3 +135,11 @@ def test_video_cutter_cut_split_and_remove_ranges(tmp_path: Path) -> None:
     )
     assert merged.exists()
     assert abs(probe_media(merged).duration - 4.0) < 0.35
+
+    # Çoklu video birleştirme (part1 ~2.5 sn + cut_precise ~2.5 sn = ~5.0 sn)
+    multi_merged = merge_video_files(
+        [part1, cut_precise],
+        work_dir / "coklu_video_birlesik.mp4",
+    )
+    assert multi_merged.exists()
+    assert abs(probe_media(multi_merged).duration - 5.0) < 0.45

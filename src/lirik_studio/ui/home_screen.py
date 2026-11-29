@@ -1,13 +1,14 @@
 """Ana ekran (Hızlı Başlangıç): 6 büyük araç baloncuğunu gösterir (ANA-01).
 
-Faz 1'de yalnızca MP3/Ses Kesici ve Video Kesici baloncukları aktiftir; diğer
-modüller tasarım gereği "Yakında" etiketiyle pasif gösterilir (01_URUN_SPEC.md bölüm 4).
+Faz 1'de yalnızca MP3/Ses Kırpıcı & Birleştirici ve Video Kırpıcı & Birleştirici
+baloncukları aktiftir; diğer modüller "Yakında" etiketiyle pasif gösterilir.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -48,7 +49,9 @@ class BubbleCard(QFrame):
         super().__init__(parent)
         self.spec = spec
         self.setObjectName("BubbleCard")
-        self.setMinimumSize(280, 155)
+        self.setMinimumSize(250, 130)
+        if spec.enabled:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         border_color = "#3b82f6" if spec.enabled else "#334155"
         bg_color = "#1e293b" if spec.enabled else "#141a26"
@@ -58,7 +61,7 @@ class BubbleCard(QFrame):
                 background-color: {bg_color};
                 border: 2px solid {border_color};
                 border-radius: 14px;
-                padding: 12px;
+                padding: 10px;
             }}
             QFrame#BubbleCard QLabel {{
                 background-color: transparent;
@@ -67,11 +70,13 @@ class BubbleCard(QFrame):
         )
 
         layout = QVBoxLayout(self)
+        layout.setSpacing(8)
         top_row = QHBoxLayout()
 
         title_lbl = QLabel(spec.title, self)
+        title_lbl.setWordWrap(True)
         title_lbl.setStyleSheet(
-            "font-size: 17px; font-weight: bold; color: #f8fafc; border: none;"
+            "font-size: 16px; font-weight: bold; color: #f8fafc; border: none;"
         )
         top_row.addWidget(title_lbl, stretch=1)
 
@@ -87,7 +92,7 @@ class BubbleCard(QFrame):
 
         desc_lbl = QLabel(spec.description, self)
         desc_lbl.setWordWrap(True)
-        desc_lbl.setStyleSheet("color: #cbd5e1; font-size: 13px; border: none;")
+        desc_lbl.setStyleSheet("color: #cbd5e1; font-size: 12px; border: none;")
         layout.addWidget(desc_lbl, stretch=1)
 
         open_btn = QPushButton(spec.title if spec.enabled else S.BADGE_SOON, self)
@@ -101,7 +106,7 @@ class BubbleCard(QFrame):
                 background-color: #2563eb;
                 color: #ffffff;
                 font-weight: bold;
-                padding: 8px 12px;
+                padding: 7px 10px;
                 border-radius: 8px;
                 border: none;
             }
@@ -117,6 +122,11 @@ class BubbleCard(QFrame):
         open_btn.clicked.connect(lambda: self.clicked.emit(self.spec.module_key))
         layout.addWidget(open_btn)
 
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self.spec.enabled and event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.spec.module_key)
+        super().mousePressEvent(event)
+
 
 class HomeScreen(QWidget):
     """Uygulama açılışında 6 aracı 3x2 ızgarada gösteren ana ekran."""
@@ -128,21 +138,21 @@ class HomeScreen(QWidget):
         self.cards: dict[str, BubbleCard] = {}
 
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(28, 20, 28, 28)
-        root_layout.setSpacing(18)
+        root_layout.setContentsMargins(24, 14, 24, 20)
+        root_layout.setSpacing(12)
 
         header_lbl = QLabel(S.APP_TITLE, self)
         header_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header_lbl.setStyleSheet("font-size: 26px; font-weight: bold; color: #f8fafc;")
+        header_lbl.setStyleSheet("font-size: 24px; font-weight: bold; color: #f8fafc;")
         root_layout.addWidget(header_lbl)
 
         sub_lbl = QLabel(S.APP_SUBTITLE, self)
         sub_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub_lbl.setStyleSheet("font-size: 14px; color: #94a3b8;")
+        sub_lbl.setStyleSheet("font-size: 13px; color: #94a3b8;")
         root_layout.addWidget(sub_lbl)
 
         grid = QGridLayout()
-        grid.setSpacing(18)
+        grid.setSpacing(14)
         for index, spec in enumerate(BUBBLE_SPECS):
             card = BubbleCard(spec, self)
             card.clicked.connect(self.module_selected.emit)

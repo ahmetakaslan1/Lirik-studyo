@@ -1,16 +1,18 @@
-"""Ana uygulama penceresi: üst gezinti çubuğunu ve sayfa yığınını (`QStackedWidget`) yönetir.
+"""Ana uygulama penceresi: üst gezinti çubuğunu ve kaydırılabilir sayfa yığınını yönetir.
 
 Başlangıçta `config/app_config.json` ayarlarını ve FFmpeg varlığını kontrol eder;
-eksik varsa kullanıcıya sade Türkçe uyarı gösterir.
+tüm sayfalar `QScrollArea` içinde olduğundan küçük ekranlarda bile aşağı kaydırılabilir.
 """
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -26,13 +28,22 @@ from lirik_studio.ui.pages.audio_cutter_page import AudioCutterPage
 from lirik_studio.ui.pages.video_cutter_page import VideoCutterPage
 
 
+def _wrap_in_scroll(page: QWidget, parent: QWidget) -> QScrollArea:
+    """Verilen sayfayı dikey/yatay kaydırılabilir (`QScrollArea`) kapsayıcıya alır."""
+    scroll = QScrollArea(parent)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidget(page)
+    return scroll
+
+
 class MainWindow(QMainWindow):
     """Lirik Stüdyo ana penceresi."""
 
     def __init__(self, check_ffmpeg_on_startup: bool = True) -> None:
         super().__init__()
         self.setWindowTitle(S.APP_TITLE)
-        self.resize(1140, 780)
+        self.resize(1120, 720)
         self._apply_theme()
 
         self.app_state = AppState(self)
@@ -61,15 +72,19 @@ class MainWindow(QMainWindow):
         top_layout.addWidget(self.lbl_model_badge)
         root_layout.addWidget(top_bar)
 
-        # Sayfa yığını
+        # Kaydırılabilir sayfa yığını
         self.stack = QStackedWidget(self)
         self.home_screen = HomeScreen(self)
         self.audio_cutter_page = AudioCutterPage(self.app_state, self)
         self.video_cutter_page = VideoCutterPage(self.app_state, self)
 
-        self.stack.addWidget(self.home_screen)
-        self.stack.addWidget(self.audio_cutter_page)
-        self.stack.addWidget(self.video_cutter_page)
+        self._home_scroll = _wrap_in_scroll(self.home_screen, self)
+        self._audio_scroll = _wrap_in_scroll(self.audio_cutter_page, self)
+        self._video_scroll = _wrap_in_scroll(self.video_cutter_page, self)
+
+        self.stack.addWidget(self._home_scroll)
+        self.stack.addWidget(self._audio_scroll)
+        self.stack.addWidget(self._video_scroll)
         root_layout.addWidget(self.stack, stretch=1)
 
         self.home_screen.module_selected.connect(self.open_module)
@@ -100,16 +115,16 @@ class MainWindow(QMainWindow):
             return False
 
     def show_home(self) -> None:
-        self.stack.setCurrentWidget(self.home_screen)
+        self.stack.setCurrentWidget(self._home_scroll)
         self.btn_home.setVisible(False)
 
     def open_module(self, module_key: str) -> None:
         """Ana ekrandaki baloncuk anahtarına göre ilgili modül sayfasını açar."""
         if module_key == "audio_cutter":
-            self.stack.setCurrentWidget(self.audio_cutter_page)
+            self.stack.setCurrentWidget(self._audio_scroll)
             self.btn_home.setVisible(True)
         elif module_key == "video_cutter":
-            self.stack.setCurrentWidget(self.video_cutter_page)
+            self.stack.setCurrentWidget(self._video_scroll)
             self.btn_home.setVisible(True)
 
     def _apply_theme(self) -> None:
