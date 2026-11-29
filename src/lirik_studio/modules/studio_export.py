@@ -25,7 +25,13 @@ from lirik_studio.core.paths import FONTS_DIR
 from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
 from lirik_studio.formats.srt import SubtitleLine
 from lirik_studio.modules.subtitles import load_subtitle_file
-from lirik_studio.project.models import AssetItem, StudioProject, VisualClip
+from lirik_studio.project.models import (
+    PRESET_PREFIX,
+    PROCEDURAL_PRESETS,
+    AssetItem,
+    StudioProject,
+    VisualClip,
+)
 
 
 def _ffmpeg_pad_color(hex_color: str) -> str:
@@ -42,14 +48,44 @@ def _video_has_audio_stream(file_path: Path) -> bool:
         return False
 
 
+def _get_project_subtitle_duration(project: StudioProject) -> float:
+    if not project.tracks.subtitle:
+        return 0.0
+    sub_clip = project.tracks.subtitle[0]
+    sub_asset = project.get_asset(sub_clip.asset_id)
+    if sub_asset is None or not Path(sub_asset.path).exists():
+        return 0.0
+    try:
+        lines = load_subtitle_file(Path(sub_asset.path))
+    except Exception:  # noqa: BLE001
+        return 0.0
+    if not lines:
+        return 0.0
+    return round(max(0.0, max(ln.end + sub_clip.offset for ln in lines)), 3)
+
+
+def _build_preset_lavfi_expr(preset_key: str, width: int, height: int, fps: int, dur: float, bg_hex: str) -> str:
+    spec = PROCEDURAL_PRESETS.get(preset_key)
+    if spec is None or spec.get("type") == "solid":
+        return f"color=c={bg_hex}:s={width}x{height}:r={fps}:d={dur:.3f}"
+    return (
+        f"gradients=s={width}x{height}:r={fps}:d={dur:.3f}:"
+        f"c0={spec['c0']}:c1={spec['c1']}:c2={spec['c2']}:"
+        f"nb_colors=3:speed={spec['speed']}:type={spec['type']}"
+    )
+
+
 def _resolve_clip_assets(project: StudioProject) -> list[tuple[VisualClip, AssetItem]]:
     if not project.tracks.visual:
-        raise ValidationError("Stüdyo projesinde en az 1 görsel veya video klip bulunmalıdır.")
+        return []
     resolved: list[tuple[VisualClip, AssetItem]] = []
     for clip in project.tracks.visual:
         asset = project.get_asset(clip.asset_id)
         if asset is None:
             raise ValidationError(f"Klip varlığı bulunamadı: {clip.asset_id}")
+        if asset.type == "preset" or asset.path.startswith(PRESET_PREFIX):
+            resolved.append((clip, asset))
+            continue
         p = Path(asset.path)
         if not p.exists():
             raise ValidationError(f"Klip dosyası diskte bulunamadı: {p.name}", detail=str(p))
@@ -90,84 +126,108 @@ def build_studio_ffmpeg_args(
     """Proje modelinden FFmpeg argüman listesini ve beklenen çıktı süresini üretir."""
     clip_pairs = _resolve_clip_assets(project)
     bg_hex = _ffmpeg_pad_color(project.settings.background_color)
+    music_net_dur = get_project_audio_duration(project)
+    sub_net_dur = _get_project_subtitle_duration(project)
 
-    # Klipleri hazırla (max_duration sınır varsa yalnızca o süreye yetecek klipleri al)
-    active_pairs: list[tuple[VisualClip, AssetItem, float]] = []
-    accum = 0.0
-    for clip, asset in clip_pairs:
-        dur = max(0.5, float(clip.duration))
-        if max_duration is not None and accum >= max_duration + 2.0:
-            break
-        active_pairs.append((clip, asset, dur))
-        accum += dur
+    if not clip_pairs and music_net_dur <= 0 and sub_net_dur <= 0:
+        raise ValidationError(
+            "Stüdyo sahnesi boş; en az bir görsel, video, müzik veya altyazı eklemelisiniz."
+        )
 
     input_args: list[str] = []
     filter_parts: list[str] = []
+    active_pairs: list[tuple[VisualClip, AssetItem, float]] = []
 
-    for idx, (clip, asset, dur) in enumerate(active_pairs):
-        file_str = str(Path(asset.path).resolve())
-        if asset.type == "image":
-            input_args.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", file_str])
-        else:
-            if clip.trim_in > 0:
-                input_args.extend(["-ss", f"{clip.trim_in:.3f}"])
-            input_args.extend(["-t", f"{dur:.3f}", "-i", file_str])
-
-        base_norm = (
-            f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
-        )
-        if asset.type == "image" and clip.zoom:
-            filter_parts.append(
-                f"{base_norm},"
-                f"zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"d=1:s={width}x{height}:fps={fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
-            )
-        else:
-            filter_parts.append(
-                f"{base_norm},fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
-            )
-
-    # Klipleri xfade veya concat zinciriyle birleştir
-    prev_label = "v0"
-    visual_net_duration = active_pairs[0][2]
-
-    for idx in range(1, len(active_pairs)):
-        prev_clip, _, prev_dur = active_pairs[idx - 1]
-        _, _, cur_dur = active_pairs[idx]
-        tr = prev_clip.transition_out
-        out_label = f"vx{idx}"
-
-        if tr and tr.type and tr.type != "none" and tr.duration > 0:
-            eff_tr_dur = round(min(tr.duration, prev_dur * 0.45, cur_dur * 0.45), 3)
-            offset = round(max(0.05, visual_net_duration - eff_tr_dur), 3)
-            filter_parts.append(
-                f"[{prev_label}][v{idx}]xfade=transition={tr.type}:"
-                f"duration={eff_tr_dur:.3f}:offset={offset:.3f}[{out_label}]"
-            )
-            visual_net_duration = round(visual_net_duration + cur_dur - eff_tr_dur, 3)
-        else:
-            filter_parts.append(f"[{prev_label}][v{idx}]concat=n=2:v=1:a=0[{out_label}]")
-            visual_net_duration = round(visual_net_duration + cur_dur, 3)
-
-        prev_label = out_label
-
-    # Müzik süresi görsellerden uzunsa, görseller bittikten sonra arka plan rengiyle (siyah) uzat
-    music_net_dur = get_project_audio_duration(project)
-    target_full_dur = max(visual_net_duration, music_net_dur)
-    if max_duration is not None:
-        target_full_dur = min(target_full_dur, max_duration)
-
-    if target_full_dur > visual_net_duration + 0.08:
-        gap_dur = round(target_full_dur - visual_net_duration, 3)
+    if not clip_pairs:
+        # Görsel/video olmadan yalnızca müzik ve/veya altyazı varsa seçili arka plan renginde temiz tuval üret
+        target_full_dur = max(music_net_dur, sub_net_dur, 1.0)
+        if max_duration is not None:
+            target_full_dur = min(target_full_dur, max_duration)
+        final_duration = round(max(1.0, target_full_dur), 3)
         filter_parts.append(
-            f"color=c={bg_hex}:s={width}x{height}:r={fps}:d={gap_dur:.3f},"
-            f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vbgpad]"
+            f"color=c={bg_hex}:s={width}x{height}:r={fps}:d={final_duration:.3f},"
+            f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vbase]"
         )
-        filter_parts.append(f"[{prev_label}][vbgpad]concat=n=2:v=1:a=0[vpadded]")
-        prev_label = "vpadded"
+        prev_label = "vbase"
+    else:
+        # Klipleri hazırla (max_duration sınır varsa yalnızca o süreye yetecek klipleri al)
+        accum = 0.0
+        for clip, asset in clip_pairs:
+            dur = max(0.5, float(clip.duration))
+            if max_duration is not None and accum >= max_duration + 2.0:
+                break
+            active_pairs.append((clip, asset, dur))
+            accum += dur
 
-    final_duration = round(target_full_dur, 3)
+        for idx, (clip, asset, dur) in enumerate(active_pairs):
+            if asset.type == "preset" or asset.path.startswith(PRESET_PREFIX):
+                lavfi_expr = _build_preset_lavfi_expr(asset.path, width, height, fps, dur, bg_hex)
+                input_args.extend(["-f", "lavfi", "-i", lavfi_expr])
+                filter_parts.append(f"[{idx}:v]setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]")
+                continue
+
+            file_str = str(Path(asset.path).resolve())
+            if asset.type == "image":
+                input_args.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", file_str])
+            else:
+                if clip.trim_in > 0:
+                    input_args.extend(["-ss", f"{clip.trim_in:.3f}"])
+                input_args.extend(["-t", f"{dur:.3f}", "-i", file_str])
+
+            base_norm = (
+                f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
+            )
+            if asset.type == "image" and clip.zoom:
+                filter_parts.append(
+                    f"{base_norm},"
+                    f"zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"d=1:s={width}x{height}:fps={fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+                )
+            else:
+                filter_parts.append(
+                    f"{base_norm},fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+                )
+
+        # Klipleri xfade veya concat zinciriyle birleştir
+        prev_label = "v0"
+        visual_net_duration = active_pairs[0][2]
+
+        for idx in range(1, len(active_pairs)):
+            prev_clip, _, prev_dur = active_pairs[idx - 1]
+            _, _, cur_dur = active_pairs[idx]
+            tr = prev_clip.transition_out
+            out_label = f"vx{idx}"
+
+            if tr and tr.type and tr.type != "none" and tr.duration > 0:
+                eff_tr_dur = round(min(tr.duration, prev_dur * 0.45, cur_dur * 0.45), 3)
+                offset = round(max(0.05, visual_net_duration - eff_tr_dur), 3)
+                filter_parts.append(
+                    f"[{prev_label}][v{idx}]xfade=transition={tr.type}:"
+                    f"duration={eff_tr_dur:.3f}:offset={offset:.3f}[{out_label}]"
+                )
+                visual_net_duration = round(visual_net_duration + cur_dur - eff_tr_dur, 3)
+            else:
+                filter_parts.append(f"[{prev_label}][v{idx}]concat=n=2:v=1:a=0[{out_label}]")
+                visual_net_duration = round(visual_net_duration + cur_dur, 3)
+
+            prev_label = out_label
+
+        # Müzik süresi görsellerden uzunsa, görseller bittikten sonra arka plan rengiyle (siyah) uzat
+        target_full_dur = max(visual_net_duration, music_net_dur)
+        if max_duration is not None:
+            target_full_dur = min(target_full_dur, max_duration)
+
+        if target_full_dur > visual_net_duration + 0.08:
+            gap_dur = round(target_full_dur - visual_net_duration, 3)
+            filter_parts.append(
+                f"color=c={bg_hex}:s={width}x{height}:r={fps}:d={gap_dur:.3f},"
+                f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[vbgpad]"
+            )
+            filter_parts.append(f"[{prev_label}][vbgpad]concat=n=2:v=1:a=0[vpadded]")
+            prev_label = "vpadded"
+
+        final_duration = round(target_full_dur, 3)
 
     # Altyazı varsa görüntü zincirinin en sonuna ass filtresi ekle
     if has_ass_in_workdir:

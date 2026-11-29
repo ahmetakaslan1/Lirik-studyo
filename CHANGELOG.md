@@ -1,5 +1,14 @@
 # Değişiklik Günlüğü
 
+## Faz 7 — Kalıcı Medya Havuzu, Hareketli Arka Planlar, Stüdyoda Altyazı Stili ve İşlem Güvenliği (TAMAM, 2026-11-29, etiket: `faz-7-tamam`)
+
+- `ui/pages/studio_page.py`, `ui/widgets/studio_timeline_widget.py` ve `core/thumbnail_extractor.py`: `📁 Medyam` artık kalıcı medya havuzudur; zaman çizelgesinden silinen klipler havuzdan silinmez ve sürükle-bırak / `➕ Sahneye Ekle` ile çizelgeye tekrar yerleştirilebilir.
+- Medyam kontrol çubuğu: tür filtresi (`Tümü / Görseller / Videolar / Hareketli Sahneler / Müzik & Altyazı`), sıralama (`Son Eklenen / Eski → Yeni / A → Z / Z → A`), `🖼 Ön İzleme` (küçük resimler), `⊞ Izgara / Grid` görünümü ve yana doğru genişletilebilen sol bölme eklendi.
+- `project/models.py`, `project/storage.py` ve `modules/studio_export.py`: Görsel/video olmadan yalnızca müzik veya altyazıyla seçili arka plan renginde temiz video üretimi ile FFmpeg `gradients` tabanlı 5 ücretsiz yerleşik **Hareketli Sahne** (`preset://aurora_night`, `sunset_warm`, `ocean_wave`, `cosmic_nebula`, `minimal_solid`) desteği eklendi.
+- Stüdyo Görünüm 2 içine **`3. 💬 Altyazı & Stil`** sekmesi eklendi (Görünüm 1 ile ortak `SubtitleStyleWidget` paylaşılır; görünüm değiştirince proje sıfırlanmaz).
+- Üst çubuğa "Evet / Hayır" onaylı **`🔄 Projeyi Sıfırla`**, dışa aktarma sırasında düzenleme kilidi, Ana Ekrana dönüşte (`← Ana Ekran`) oynatıcı ve önizleme durdurma eklendi; Ana Ekrandaki `(Faz 2/3/4)` etiketleri kaldırıldı.
+- `tests/test_phase7_features.py`: Faz 0–7 tüm sistem regresyon testleri (**33/33 test geçti**).
+
 ## Faz 6 — Varsayılan Görünüm 2, tam sahne önizleme, video ses (Mute), tam ekran ve özelleştirilebilir kısayollar (TAMAM, 2026-11-29, etiket: `faz-6-tamam`)
 
 - `ui/pages/studio_page.py` ve `ui/widgets/studio_timeline_widget.py`: Görünüm 2 (Clipchamp Görsel Zaman Çizelgesi) varsayılan açılış görünümü yapıldı; pencere yüksekliği optimize edildi ve üst çubuğa hızlı `▶ Sahneyi Önizle` / `⬇ Videoyu İndir` düğmeleri eklendi.

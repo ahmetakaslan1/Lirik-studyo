@@ -13,6 +13,49 @@ from lirik_studio.formats.ass import SubtitleStyle
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
+PRESET_PREFIX = "preset://"
+PROCEDURAL_PRESETS: dict[str, dict[str, str]] = {
+    "preset://aurora_night": {
+        "title": "🌌 Gece Işıltısı (Koyu Mavi & Mor)",
+        "c0": "0x0B1120",
+        "c1": "0x1E3A8A",
+        "c2": "0x6D28D9",
+        "type": "spiral",
+        "speed": "0.018",
+    },
+    "preset://sunset_warm": {
+        "title": "🔥 Gün Batımı Akışı (Amber & Bordo)",
+        "c0": "0x1F1020",
+        "c1": "0x9A3412",
+        "c2": "0xE11D48",
+        "type": "radial",
+        "speed": "0.016",
+    },
+    "preset://ocean_wave": {
+        "title": "🌊 Sakin Okyanus Dalgası (Turkuaz)",
+        "c0": "0x042F2E",
+        "c1": "0x0369A1",
+        "c2": "0x0D9488",
+        "type": "circular",
+        "speed": "0.015",
+    },
+    "preset://cosmic_nebula": {
+        "title": "✨ Kozmik Nebula (Zümrüt & Lacivert)",
+        "c0": "0x090D16",
+        "c1": "0x065F46",
+        "c2": "0x4338CA",
+        "type": "linear",
+        "speed": "0.020",
+    },
+    "preset://minimal_solid": {
+        "title": "⬛ Sade Arka Plan Rengi (Düz Tuval)",
+        "c0": "0x000000",
+        "c1": "0x000000",
+        "c2": "0x000000",
+        "type": "solid",
+        "speed": "0",
+    },
+}
 RESOLUTION_PRESETS: dict[str, tuple[int, int]] = {
     "720p": (1280, 720),
     "1080p": (1920, 1080),
@@ -102,8 +145,13 @@ class StudioProject:
             idx += 1
         return f"{prefix}{idx}"
 
-    def _get_or_create_asset(self, file_path: Path, asset_type: str) -> AssetItem:
-        norm_path = file_path.resolve().as_posix()
+    def _get_or_create_asset(self, file_path: Path | str, asset_type: str) -> AssetItem:
+        raw_str = str(file_path)
+        if asset_type == "preset" or raw_str.startswith(PRESET_PREFIX):
+            norm_path = raw_str
+            asset_type = "preset"
+        else:
+            norm_path = Path(file_path).resolve().as_posix()
         for existing in self.assets:
             if existing.path == norm_path and existing.type == asset_type:
                 return existing
@@ -114,18 +162,25 @@ class StudioProject:
 
     def add_visual_clip(
         self,
-        file_path: Path,
+        file_path: Path | str,
         duration: float = 5.0,
         trim_in: float = 0.0,
         zoom: bool = False,
         muted: bool = True,
         transition_type: str = "fade",
         transition_duration: float = 1.0,
+        insert_index: int | None = None,
     ) -> VisualClip:
-        """Görsel veya video dosyasını varlıklara ve görsel katmanına ekler (STU-01)."""
-        ext = file_path.suffix.lower()
-        asset_type = "video" if ext in VIDEO_EXTENSIONS else "image"
-        asset = self._get_or_create_asset(file_path, asset_type)
+        """Görsel, video veya hazır hareketli sahneyi varlıklara ve görsel katmanına ekler (STU-01)."""
+        raw_str = str(file_path)
+        if raw_str.startswith(PRESET_PREFIX):
+            asset_type = "preset"
+            asset = self._get_or_create_asset(raw_str, "preset")
+        else:
+            p = Path(file_path)
+            ext = p.suffix.lower()
+            asset_type = "video" if ext in VIDEO_EXTENSIONS else "image"
+            asset = self._get_or_create_asset(p, asset_type)
         clip_id = self._next_id("v", {c.id for c in self.tracks.visual})
         trans = (
             TransitionSpec(type=transition_type, duration=max(0.0, transition_duration))
@@ -141,7 +196,10 @@ class StudioProject:
             muted=bool(muted),
             transition_out=trans,
         )
-        self.tracks.visual.append(clip)
+        if insert_index is not None and 0 <= insert_index <= len(self.tracks.visual):
+            self.tracks.visual.insert(insert_index, clip)
+        else:
+            self.tracks.visual.append(clip)
         return clip
 
     def set_audio_track(

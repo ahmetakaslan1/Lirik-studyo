@@ -139,9 +139,32 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, S.DLG_WARN_TITLE, f"{S.MSG_FFMPEG_MISSING}\n\n{exc.message_tr}")
             return False
 
+    def _stop_all_players_and_previews(self) -> bool:
+        """Aktif modülden ayrılırken oynatıcıları durdurur ve önizleme işlerini sonlandırır."""
+        if not self.studio_page.on_page_leave():
+            return False
+        for page in (
+            self.audio_cutter_page,
+            self.video_cutter_page,
+            self.subtitles_page,
+            self.lyrics_sync_page,
+        ):
+            player = getattr(page, "_player", None)
+            if player is not None:
+                player.stop()
+        return True
+
     def show_home(self) -> None:
+        if not self._stop_all_players_and_previews():
+            return
         self.stack.setCurrentWidget(self._home_scroll)
         self.btn_home.setVisible(False)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if not self._stop_all_players_and_previews():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def open_module(self, module_key: str) -> None:
         """Ana ekrandaki baloncuk anahtarına göre ilgili modül sayfasını açar."""

@@ -74,8 +74,8 @@ def test_default_view2_reordering_delete_and_fullscreen(tmp_path: Path) -> None:
     studio.add_visual_files([v1, v2, img3])
     assert len(studio.project.tracks.visual) == 3
 
-    # 2. Sol panelden 3. öğeyi (resim3.png, index 2) seçip 2 kez yukarı taşıyarak en başa alma
-    studio._tl_media_list.setCurrentRow(2)
+    # 2. Zaman çizelgesinde 3. öğeyi (resim3.png, index 2) seçip 2 kez yukarı taşıyarak en başa alma
+    studio._on_timeline_clip_selected(2)
     studio.btn_tl_up.click()
     assert studio._current_selected_visual_row() == 1
     studio.btn_tl_up.click()
