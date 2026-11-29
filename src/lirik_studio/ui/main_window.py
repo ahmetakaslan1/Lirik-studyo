@@ -174,10 +174,11 @@ class MainWindow(QMainWindow):
         self.open_module("studio")
 
     def open_ai_settings(self) -> None:
-        """Yapay zeka ayarları penceresini açar ve kaydedilirse üst rozeti yeniler (AI-03)."""
+        """Yapay zeka ve kısayol ayarları penceresini açar; kaydedilirse rozeti ve kısayolları yeniler."""
         dlg = AISettingsDialog(self)
         if dlg.exec():
             self._load_config()
+            self.studio_page.reload_shortcuts(self.app_config)
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(

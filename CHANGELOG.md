@@ -1,5 +1,17 @@
 # Değişiklik Günlüğü
 
+## Faz 6 — Varsayılan Görünüm 2, tam sahne önizleme, video ses (Mute), tam ekran ve özelleştirilebilir kısayollar (TAMAM, 2026-11-29, etiket: `faz-6-tamam`)
+
+- `ui/pages/studio_page.py` ve `ui/widgets/studio_timeline_widget.py`: Görünüm 2 (Clipchamp Görsel Zaman Çizelgesi) varsayılan açılış görünümü yapıldı; pencere yüksekliği optimize edildi ve üst çubuğa hızlı `▶ Sahneyi Önizle` / `⬇ Videoyu İndir` düğmeleri eklendi.
+- Tam sahne birleşik önizleme: 10 sn hızlı önizleme ve dosya eklerken yalnızca ilk videoyu ham yükleme davranışı kaldırıldı; önizleme ve `▶ Oynat` düğmesi her zaman tüm klipleri, geçişleri, müziği ve altyazıyı baştan sona birleşik olarak oynatır.
+- `project/models.py` ve `modules/studio_export.py`: Video başına `muted: bool = True` (`🔇 / 🔊`) desteği eklendi. Zaman çizelgesindeki video klibin üzerindeki `🔇/🔊` simgesine veya sol paneldeki düğmeye tıklanarak videonun kendi sesi açılıp kapatılabilir; açıksa müzik katmanıyla `amix` üzerinden mikslenir.
+- Sol `📁 Medyam` paneline `↑ Yukarı Taşı`, `↓ Aşağı Taşı`, `🔇/🔊 Sesi Aç/Kapat` düğmeleri ve zaman çizelgesinde `Delete` tuşuyla seçili klibi silme eklendi.
+- `ui/widgets/media_player_widget.py`: Windows Qt6 uyumlu tam ekran oynatıcı penceresi (`_FullscreenVideoHost`), sağ alta `⛶ Tam Ekran (F)` düğmesi, `F`, `Space`, çift tıklama ve `Esc` desteği.
+- `modules/studio_export.py` ve `modules/subtitles.py`: `1080p` (`PlayResY=1080`) tabanlı altyazı ölçeklemesiyle önizleme (`360p`), `1080p` ve `4K` çıktılarında yazı tipi boyutlarının orantısal tutarlılığı sağlandı.
+- `ui/pages/studio_page.py` ve `ui/widgets/studio_timeline_widget.py`: `✨ Geçişler` sekmesine `0.2–5.0 sn` süre ayarı (`0.5s/1s/2s/3s/5s`), zaman çizelgesine sürükle-bırak geçiş uygulama, klip üzerinde geçiş adı+süre rozeti (`Yumuşak 1.0s`), `⚡ Değişiklikte Otomatik Önizle`, `_active_job` temizleme hatası düzeltmesi, yinelenen düğmelerin tek çubukta birleştirilmesi ve seçilen çözünürlüğü (`720p/1080p/4K`) gösteren dinamik İndir düğmesi eklendi; pencere `720p` ekranda kaydırmasız (`0px` taşma) hale getirildi.
+- `core/app_config.py`, `config/app_config.json` ve `ui/pages/ai_settings_dialog.py`: Ayarlar penceresine **2. ⌨ Klavye Kısayolları** sekmesi, kısayol özelleştirme (`QKeySequenceEdit`), kaydetme ve Türkçe **"Emin misiniz? (Evet / Hayır)"** onaylı varsayılana sıfırlama (`Reset`) eklendi.
+- `tests/test_phase6_features.py`: Faz 6 özelliklerinin tamamı (4K dışa aktarma, font ölçek tutarlılığı, sürükle-bırak geçiş, video ses aç/kapat, tam ekran, kısayollar) ve Faz 0–6 tam sistem regresyon testleri (29/29 test geçti).
+
 ## Faz 5 — Zaman çizelgesi, tam önizleme ve API anahtarı yönetimi (TAMAM, 2026-11-29, etiket: `faz-5-tamam`)
 
 - `ai/gemini_provider.py` ve `ui/pages/ai_settings_dialog.py`: Uygulama içinden göz (`👁 Göster / 🙈 Gizle`) düğmeli `GEMINI_API_KEY` girişi; anahtarı yalnızca yerel `.env` dosyasına yazar.

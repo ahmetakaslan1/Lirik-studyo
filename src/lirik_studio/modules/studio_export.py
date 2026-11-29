@@ -35,6 +35,13 @@ def _ffmpeg_pad_color(hex_color: str) -> str:
     return "0x000000"
 
 
+def _video_has_audio_stream(file_path: Path) -> bool:
+    try:
+        return bool(probe_media(file_path).audio_codec)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _resolve_clip_assets(project: StudioProject) -> list[tuple[VisualClip, AssetItem]]:
     if not project.tracks.visual:
         raise ValidationError("Stüdyo projesinde en az 1 görsel veya video klip bulunmalıdır.")
@@ -169,8 +176,52 @@ def build_studio_ffmpeg_args(
     else:
         video_map = f"[{prev_label}]"
 
-    # Müzik katmanı (videoların kendi sesleri kullanılmaz; ses yalnızca müzik katmanından gelir)
-    audio_map_args: list[str] = ["-an"]
+    # Ses yönetimi:
+    # 1) Klipler içinde sesi açık (muted=False) ve ses akışı bulunan video klip var mı kontrol et
+    clip_has_active_audio: list[bool] = []
+    for clip, asset, _dur in active_pairs:
+        has_aud = (
+            asset.type == "video"
+            and not getattr(clip, "muted", True)
+            and _video_has_audio_stream(Path(asset.path))
+        )
+        clip_has_active_audio.append(has_aud)
+
+    any_unmuted_video = any(clip_has_active_audio)
+    clip_audio_label: str | None = None
+
+    if any_unmuted_video:
+        for idx, (_clip, _asset, dur) in enumerate(active_pairs):
+            if clip_has_active_audio[idx]:
+                filter_parts.append(
+                    f"[{idx}:a]apad=whole_dur={dur:.3f},atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
+                    f"aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[ca{idx}]"
+                )
+            else:
+                filter_parts.append(
+                    f"anullsrc=channel_layout=stereo:sample_rate=44100:d={dur:.3f},"
+                    f"aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[ca{idx}]"
+                )
+
+        prev_a_label = "ca0"
+        for idx in range(1, len(active_pairs)):
+            prev_clip, _, prev_dur = active_pairs[idx - 1]
+            _, _, cur_dur = active_pairs[idx]
+            tr = prev_clip.transition_out
+            out_a_label = f"cax{idx}"
+            if tr and tr.type and tr.type != "none" and tr.duration > 0:
+                eff_tr_dur = round(min(tr.duration, prev_dur * 0.45, cur_dur * 0.45), 3)
+                filter_parts.append(
+                    f"[{prev_a_label}][ca{idx}]acrossfade=d={eff_tr_dur:.3f}:c1=tri:c2=tri[{out_a_label}]"
+                )
+            else:
+                filter_parts.append(f"[{prev_a_label}][ca{idx}]concat=n=2:v=0:a=1[{out_a_label}]")
+            prev_a_label = out_a_label
+
+        clip_audio_label = prev_a_label
+
+    # 2) Müzik katmanı varsa hazırla, açıksa video sesiyle miksle
+    music_audio_label: str | None = None
     if project.tracks.audio:
         audio_clip = project.tracks.audio[0]
         audio_asset = project.get_asset(audio_clip.asset_id)
@@ -186,9 +237,21 @@ def build_studio_ffmpeg_args(
             vol = max(0.0, audio_clip.volume)
             filter_parts.append(
                 f"[{audio_idx}:a]atrim=start={trim_start:.3f}:duration={clip_max_dur:.3f},"
-                f"asetpts=PTS-STARTPTS,volume={vol:.2f}[aout]"
+                f"asetpts=PTS-STARTPTS,volume={vol:.2f}[amusic]"
             )
-            audio_map_args = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+            music_audio_label = "amusic"
+
+    audio_map_args: list[str] = ["-an"]
+    if clip_audio_label and music_audio_label:
+        filter_parts.append(
+            f"[{clip_audio_label}][{music_audio_label}]"
+            f"amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]"
+        )
+        audio_map_args = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+    elif clip_audio_label:
+        audio_map_args = ["-map", f"[{clip_audio_label}]", "-c:a", "aac", "-b:a", "192k"]
+    elif music_audio_label:
+        audio_map_args = ["-map", f"[{music_audio_label}]", "-c:a", "aac", "-b:a", "192k"]
 
     if is_preview:
         video_enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
@@ -254,7 +317,17 @@ def _prepare_studio_ass_workdir(
         if extra.exists() and extra.suffix.lower() in {".ttf", ".otf"}:
             shutil.copy2(extra, fonts_dir / extra.name)
 
-    write_ass_file(work_dir / "sub.ass", shifted, style, play_res_x=width, play_res_y=height)
+    # Ön izleme (640x360), 720p, 1080p ve 4K çıktılarında yazı tipi boyutunun orantısal olarak
+    # birebir aynı görünmesi için sanal ASS çözünürlüğünü 1080p tabanlı sabitle.
+    canonical_res_y = 1080
+    canonical_res_x = max(640, int(round(canonical_res_y * width / max(1, height))))
+    write_ass_file(
+        work_dir / "sub.ass",
+        shifted,
+        style,
+        play_res_x=canonical_res_x,
+        play_res_y=canonical_res_y,
+    )
     return True
 
 

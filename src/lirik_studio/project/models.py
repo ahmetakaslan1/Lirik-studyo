@@ -47,6 +47,7 @@ class VisualClip:
     duration: float = 5.0
     trim_in: float = 0.0
     zoom: bool = False
+    muted: bool = True
     transition_out: TransitionSpec | None = field(default_factory=lambda: TransitionSpec("fade", 1.0))
 
 
@@ -117,6 +118,7 @@ class StudioProject:
         duration: float = 5.0,
         trim_in: float = 0.0,
         zoom: bool = False,
+        muted: bool = True,
         transition_type: str = "fade",
         transition_duration: float = 1.0,
     ) -> VisualClip:
@@ -136,6 +138,7 @@ class StudioProject:
             duration=round(max(0.5, duration), 2),
             trim_in=round(max(0.0, trim_in), 2),
             zoom=bool(zoom and asset_type == "image"),
+            muted=bool(muted),
             transition_out=trans,
         )
         self.tracks.visual.append(clip)
@@ -248,6 +251,7 @@ class StudioProject:
                     duration=float(vc.get("duration", 5.0)),
                     trim_in=float(vc.get("trim_in", 0.0)),
                     zoom=bool(vc.get("zoom", False)),
+                    muted=bool(vc.get("muted", True)),
                     transition_out=tr,
                 )
             )

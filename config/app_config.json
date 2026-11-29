@@ -13,5 +13,17 @@
   },
   "export": {
     "default_resolution": "1080p"
+  },
+  "shortcuts": {
+    "play_pause": "Space",
+    "fullscreen": "F",
+    "delete_item": "Delete",
+    "move_up": "Ctrl+Left",
+    "move_down": "Ctrl+Right",
+    "mute_clip": "M",
+    "save_project": "Ctrl+S",
+    "preview_scene": "Ctrl+P",
+    "export_video": "Ctrl+E",
+    "switch_view": "Ctrl+G"
   }
 }

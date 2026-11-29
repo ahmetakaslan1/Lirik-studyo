@@ -92,7 +92,10 @@ def _prepare_temp_ass_workspace(
             shutil.copy2(extra, fonts_subdir / extra.name)
 
     ass_path = work_dir / "sub.ass"
-    write_ass_file(ass_path, lines, style, play_res_x=play_res_x, play_res_y=play_res_y)
+    # Farklı video çözünürlüklerinde (360p/720p/1080p/4K) yazı boyutunun orantılı kalması için 1080p tabanlı ölçekle
+    canonical_y = 1080
+    canonical_x = max(640, int(round(canonical_y * play_res_x / max(1, play_res_y))))
+    write_ass_file(ass_path, lines, style, play_res_x=canonical_x, play_res_y=canonical_y)
     return ass_path
 
 

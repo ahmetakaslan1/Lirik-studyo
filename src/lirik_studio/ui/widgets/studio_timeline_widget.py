@@ -12,7 +12,19 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -30,29 +42,53 @@ from lirik_studio.project.models import StudioProject
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.time_input_widget import seconds_to_clock_text
 
-LEFT_HEADER_W = 128.0
-RULER_H = 28.0
-SUB_TRACK_Y = 32.0
-SUB_TRACK_H = 34.0
-VIS_TRACK_Y = 72.0
-VIS_TRACK_H = 62.0
-AUD_TRACK_Y = 140.0
-AUD_TRACK_H = 44.0
-TOTAL_CANVAS_H = 194
+TRANSITION_MIME_TYPE = "application/x-lirik-transition"
+TRANSITION_SHORT_NAMES_TR: dict[str, str] = {
+    "fade": "Yumuşak",
+    "fadeblack": "Kararma",
+    "fadewhite": "Beyaz",
+    "dissolve": "Erime",
+    "wipeleft": "Sol Sil",
+    "wiperight": "Sağ Sil",
+    "wipeup": "Üst Sil",
+    "wipedown": "Alt Sil",
+    "slideleft": "Sol Kay",
+    "slideright": "Sağ Kay",
+    "circleopen": "Daire+",
+    "circleclose": "Daire−",
+    "zoomin": "Yaklaş",
+    "pixelize": "Piksel",
+    "none": "Yok",
+}
+
+LEFT_HEADER_W = 122.0
+RULER_H = 20.0
+SUB_TRACK_Y = 23.0
+SUB_TRACK_H = 24.0
+VIS_TRACK_Y = 51.0
+VIS_TRACK_H = 52.0
+AUD_TRACK_Y = 107.0
+AUD_TRACK_H = 34.0
+TOTAL_CANVAS_H = 144
 
 
 class _TimelineCanvas(QWidget):
-    """Zaman cetvelini, 3 katmanı, geçiş [+] kutularını ve sürükleme işlemlerini yöneten tuval."""
+    """Zaman cetvelini, 3 katmanı, video ses 🔇/🔊 düğmesini, geçiş sürükle-bırakı ve [⇄] kutularını yönetir."""
 
     clip_selected = Signal(int)
     transition_badge_clicked = Signal(int)
+    transition_dropped = Signal(int, str)
     project_modified = Signal()
     seek_requested = Signal(float)
+    delete_selected_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumHeight(TOTAL_CANVAS_H)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self._drop_hover_idx: int = -1
 
         self._project: StudioProject | None = None
         self._music_duration: float = 0.0
@@ -162,13 +198,18 @@ class _TimelineCanvas(QWidget):
 
             badge_rect: QRectF | None = None
             if idx < len(clips) - 1:
-                bx = x1 + w - 12.0
-                by = VIS_TRACK_Y + VIS_TRACK_H / 2.0 - 12.0
-                badge_rect = QRectF(bx, by, 24.0, 24.0)
+                bx = x1 + w - 19.0
+                by = VIS_TRACK_Y + VIS_TRACK_H / 2.0 - 14.0
+                badge_rect = QRectF(bx, by, 38.0, 28.0)
 
             out.append((idx, rect, badge_rect))
             cursor_sec += dur
         return out
+
+    def _mute_badge_rect(self, clip_rect: QRectF, idx: int = 0) -> QRectF:
+        """Video klibin üstündeki tıklanabilir 🔇/🔊 düğmesi ([⇄] geçiş kutusuyla çakışmayacak konumda)."""
+        left_pad = 22.0 if idx > 0 else 6.0
+        return QRectF(clip_rect.left() + left_pad, clip_rect.top() + 5.0, 22.0, 20.0)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -285,19 +326,32 @@ class _TimelineCanvas(QWidget):
             handle_rect = QRectF(rect.right() - 7.0, rect.top() + 8.0, 4.0, rect.height() - 16.0)
             painter.fillRect(handle_rect, QColor("#f8fafc") if is_selected else QColor("#94a3b8"))
 
+            text_left_offset = 24.0 if idx > 0 else 8.0
+            if is_video:
+                m_rect = self._mute_badge_rect(rect, idx)
+                m_path = QPainterPath()
+                m_path.addRoundedRect(m_rect, 4.0, 4.0)
+                is_muted = getattr(clip, "muted", True)
+                painter.fillPath(m_path, QColor("#dc2626") if is_muted else QColor("#16a34a"))
+                painter.setPen(QPen(QColor("#f8fafc"), 1.0))
+                painter.drawPath(m_path)
+                painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+                painter.drawText(m_rect, Qt.AlignmentFlag.AlignCenter, "🔇" if is_muted else "🔊")
+                text_left_offset = (m_rect.right() - rect.left()) + 5.0
+
             painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
             painter.setPen(QColor("#f8fafc"))
             tag_prefix = "🎬 " if is_video else "🖼 "
             zoom_tag = " [Zoom]" if clip.zoom else ""
             painter.drawText(
-                rect.adjusted(8, 6, -12, -24),
+                rect.adjusted(text_left_offset, 5, -12, -22),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                 f"{tag_prefix}{name}{zoom_tag}",
             )
             painter.setFont(QFont("Segoe UI", 8))
             painter.setPen(QColor("#e2e8f0"))
             painter.drawText(
-                rect.adjusted(8, 26, -12, -4),
+                rect.adjusted(8, 24, -12, -3),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
                 f"Süre: {seconds_to_clock_text(clip.duration)} ({clip.duration:.1f} sn)",
             )
@@ -320,19 +374,36 @@ class _TimelineCanvas(QWidget):
                 S.STU_TL_BLACK_GAP_TEXT.format(sec=gap_sec),
             )
 
-        # İki klip arasındaki mor [+] geçiş kutucukları (Clipchamp tarzı)
+        # İki klip arasındaki mor [⇄] geçiş kutucukları (tür kısa adı ve süre dahil)
         for idx, _rect, badge_rect in clip_rects:
             if badge_rect is None:
                 continue
             clip = clips[idx]
             has_tr = clip.transition_out is not None and clip.transition_out.type != "none" and clip.transition_out.duration > 0
+            is_drop_target = idx == self._drop_hover_idx
             b_path = QPainterPath()
             b_path.addRoundedRect(badge_rect, 6.0, 6.0)
-            painter.fillPath(b_path, QColor("#7c3aed") if has_tr else QColor("#334155"))
-            painter.setPen(QPen(QColor("#f8fafc"), 1.2))
+            fill_c = QColor("#2563eb") if is_drop_target else (QColor("#7c3aed") if has_tr else QColor("#334155"))
+            painter.fillPath(b_path, fill_c)
+            painter.setPen(QPen(QColor("#facc15") if is_drop_target else QColor("#f8fafc"), 1.5 if is_drop_target else 1.1))
             painter.drawPath(b_path)
-            painter.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-            painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, "⇄" if has_tr else "+")
+            if has_tr and clip.transition_out is not None:
+                short_name = TRANSITION_SHORT_NAMES_TR.get(clip.transition_out.type, clip.transition_out.type[:6])
+                painter.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+                painter.drawText(
+                    badge_rect.adjusted(1, 2, -1, -13),
+                    Qt.AlignmentFlag.AlignCenter,
+                    short_name,
+                )
+                painter.setFont(QFont("Segoe UI", 7))
+                painter.drawText(
+                    badge_rect.adjusted(1, 14, -1, -1),
+                    Qt.AlignmentFlag.AlignCenter,
+                    f"{clip.transition_out.duration:.1f}s",
+                )
+            else:
+                painter.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+                painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, "+")
 
     def _draw_audio_track(self, painter: QPainter) -> None:
         if not self._project or not self._project.tracks.audio or self._music_duration <= 0:
@@ -385,14 +456,26 @@ class _TimelineCanvas(QWidget):
                 self.transition_badge_clicked.emit(idx)
                 return
 
-        # 2. Görsel katmandaki bir klibin sağ kenarına (süre ayarı) veya gövdesine (seçim/sıralama) tıklandı mı?
+        # 2. Görsel katmandaki bir klibin 🔇/🔊 düğmesine, sağ kenarına (süre ayarı) veya gövdesine (seçim/sıralama) tıklandı mı?
+        clips = self._project.tracks.visual
         for idx, rect, _badge in clip_rects:
             if rect.contains(pos):
+                clip = clips[idx]
+                asset = self._project.get_asset(clip.asset_id)
+                is_video = asset is not None and asset.type == "video"
+                if is_video and self._mute_badge_rect(rect, idx).contains(pos):
+                    clip.muted = not getattr(clip, "muted", True)
+                    self._selected_clip_idx = idx
+                    self.update()
+                    self.clip_selected.emit(idx)
+                    self.project_modified.emit()
+                    return
+
                 self._selected_clip_idx = idx
                 self.clip_selected.emit(idx)
                 self._drag_clip_idx = idx
                 self._drag_start_x = mx
-                self._drag_orig_dur = self._project.tracks.visual[idx].duration
+                self._drag_orig_dur = clip.duration
                 if abs(mx - rect.right()) <= 11.0:
                     self._drag_mode = "resize"
                 else:
@@ -413,16 +496,25 @@ class _TimelineCanvas(QWidget):
         mx = pos.x()
 
         if self._drag_mode is None:
-            for _idx, rect, badge_rect in self._clip_rects():
+            clips = self._project.tracks.visual
+            for idx, rect, badge_rect in self._clip_rects():
                 if badge_rect is not None and badge_rect.contains(pos):
                     self.setCursor(Qt.CursorShape.PointingHandCursor)
+                    tr = clips[idx].transition_out if idx < len(clips) else None
+                    if tr and tr.type != "none" and tr.duration > 0:
+                        s_name = TRANSITION_SHORT_NAMES_TR.get(tr.type, tr.type)
+                        self.setToolTip(f"Geçiş ({s_name} — {tr.duration:.1f} sn). Değiştirmek için tıklayın.")
+                    else:
+                        self.setToolTip("Geçiş Yok. Geçiş eklemek için tıklayın veya soldan sürükleyin.")
                     return
                 if rect.contains(pos):
+                    self.setToolTip("")
                     if abs(mx - rect.right()) <= 11.0:
                         self.setCursor(Qt.CursorShape.SizeHorCursor)
                     else:
                         self.setCursor(Qt.CursorShape.OpenHandCursor)
                     return
+            self.setToolTip("")
             self.setCursor(Qt.CursorShape.ArrowCursor)
             return
 
@@ -456,25 +548,85 @@ class _TimelineCanvas(QWidget):
         self._drag_mode = None
         self._drag_clip_idx = -1
 
+    def _find_drop_clip_index(self, pos: QPointF) -> int:
+        """Geçiş sürüklenip bırakıldığında hedef klibin (veya geçiş rozetinin) indeksini döndürür."""
+        clip_rects = self._clip_rects()
+        for idx, _rect, badge_rect in clip_rects:
+            if badge_rect is not None and badge_rect.adjusted(-10, -10, 10, 10).contains(pos):
+                return idx
+        for idx, rect, _badge in clip_rects:
+            if rect.contains(pos):
+                if idx == len(clip_rects) - 1 and idx > 0:
+                    return idx - 1
+                return idx
+        return 0 if clip_rects else -1
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
+            event.acceptProposedAction()
+            self._drop_hover_idx = self._find_drop_clip_index(event.position())
+            self.update()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
+            event.acceptProposedAction()
+            new_idx = self._find_drop_clip_index(event.position())
+            if new_idx != self._drop_hover_idx:
+                self._drop_hover_idx = new_idx
+                self.update()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event: QDragLeaveEvent) -> None:  # noqa: N802
+        self._drop_hover_idx = -1
+        self.update()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        if not event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
+            event.ignore()
+            return
+        raw = bytes(event.mimeData().data(TRANSITION_MIME_TYPE)).decode("utf-8", errors="ignore").strip()
+        target_idx = self._find_drop_clip_index(event.position())
+        self._drop_hover_idx = -1
+        self.update()
+        if target_idx >= 0 and raw:
+            self._selected_clip_idx = target_idx
+            self.clip_selected.emit(target_idx)
+            self.transition_dropped.emit(target_idx, raw)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_selected_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
 
 class StudioTimelineWidget(QWidget):
     """Yakınlaştırma araç çubuğu ve yatay kaydırılabilir 3 katmanlı görsel zaman çizelgesi."""
 
     clip_selected = Signal(int)
     transition_badge_clicked = Signal(int)
+    transition_dropped = Signal(int, str)
     project_modified = Signal()
     seek_requested = Signal(float)
+    delete_selected_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 2, 0, 2)
-        root.setSpacing(4)
+        root.setSpacing(3)
 
         toolbar = QHBoxLayout()
         hint_lbl = QLabel(S.STU_TL_HINT_DRAG, self)
         hint_lbl.setWordWrap(True)
-        hint_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        hint_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
         toolbar.addWidget(hint_lbl, stretch=1)
 
         self.btn_zoom_out = QPushButton(S.STU_TL_ZOOM_OUT, self)
@@ -488,7 +640,7 @@ class StudioTimelineWidget(QWidget):
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setMinimumHeight(TOTAL_CANVAS_H + 18)
+        self.scroll.setMinimumHeight(TOTAL_CANVAS_H + 6)
 
         self.canvas = _TimelineCanvas(self)
         self.scroll.setWidget(self.canvas)
@@ -496,8 +648,10 @@ class StudioTimelineWidget(QWidget):
 
         self.canvas.clip_selected.connect(self.clip_selected.emit)
         self.canvas.transition_badge_clicked.connect(self.transition_badge_clicked.emit)
+        self.canvas.transition_dropped.connect(self.transition_dropped.emit)
         self.canvas.project_modified.connect(self.project_modified.emit)
         self.canvas.seek_requested.connect(self.seek_requested.emit)
+        self.canvas.delete_selected_requested.connect(self.delete_selected_requested.emit)
 
         self.btn_zoom_in.clicked.connect(
             lambda: self.canvas.set_pixels_per_second(self.canvas.pixels_per_second() * 1.35)
