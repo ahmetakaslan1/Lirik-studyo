@@ -124,13 +124,13 @@ def test_studio_export_5_images_music_subtitle_and_mute_video_audio(tmp_path: Pa
     assert prev_info.width == 640 and prev_info.height == 360
     assert abs(prev_info.duration - 5.0) < 0.4
 
-    # 1080p tam dışa aktarma (STU-07)
+    # 1080p tam dışa aktarma (STU-07: müzik 15.0 sn, görsel 9.5 sn -> en uzun katman olan 15.0 sn üretilir)
     full_out = export_studio_project(proj, tmp_path / "studyo_1080p.mp4")
     assert full_out.exists()
     full_info = probe_media(full_out)
     assert full_info.width == 1920 and full_info.height == 1080
     assert full_info.audio_codec == "aac"
-    assert abs(full_info.duration - expected_dur) < 0.5
+    assert abs(full_info.duration - 15.0) < 0.5
 
 
 def test_studio_and_projects_ui_shortcuts(tmp_path: Path) -> None:

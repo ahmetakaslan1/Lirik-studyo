@@ -56,8 +56,11 @@ STATUS_READY = "Hazır"
 STATUS_PROCESSING = "İşleniyor... Lütfen bekleyin."
 STATUS_CANCELLED = "İşlem iptal edildi."
 STATUS_COMPLETED = "İşlem tamamlandı: {path}"
-STATUS_SENT_TO_STUDIO = "Stüdyo listesine eklendi: {name} (Stüdyo Faz 4'te açılacak)"
+STATUS_SENT_TO_STUDIO = "Stüdyo projesine eklendi: {name}"
 STATUS_MODEL_BADGE = "Yapay Zeka: {provider} / {model}"
+
+BTN_DOWNLOAD_OUTPUT = "⬇ Çıktıyı Bilgisayara İndir / Farklı Kaydet..."
+DLG_DOWNLOAD_SAVE_TITLE = "Dosyayı Bilgisayara İndir / Kaydet"
 
 DLG_ERROR_TITLE = "Hata"
 DLG_INFO_TITLE = "Bilgi"
@@ -168,15 +171,23 @@ SUB_BTN_BURN_SAVE = "Altyazıyı Videoya Kalıcı Göm ve Kaydet"
 SUB_DLG_BURN_SAVE_TITLE = "Altyazılı Videoyu Kaydet"
 
 # Sözleri Saniyeye Oturtma Sayfası (SOZ-01..08, AI-01..03)
-BTN_AI_SETTINGS = "⚙ Yapay Zeka Ayarları"
-AI_DLG_TITLE = "Yapay Zeka ve Model Ayarları"
+BTN_AI_SETTINGS = "⚙ Yapay Zeka ve API Ayarları"
+AI_DLG_TITLE = "Yapay Zeka, API Anahtarı ve Model Ayarları"
 AI_LBL_PROVIDER = "Sağlayıcı:"
+AI_LBL_API_KEY = "Gemini API Anahtarı (.env):"
+AI_PLACEHOLDER_API_KEY = "AIza... (Buraya Gemini API anahtarınızı yapıştırın)"
+AI_BTN_SHOW_KEY = "👁 Göster"
+AI_BTN_HIDE_KEY = "🙈 Gizle"
+AI_SECURITY_NOTE = (
+    "Güvenlik Notu: Girdiğiniz API anahtarı koda veya GitHub'a girmez; "
+    "yalnızca bilgisayarınızdaki yerel .env dosyasına kaydedilir."
+)
 AI_LBL_MODEL = "Aktif Model Adı:"
 AI_LBL_TIME_FMT = "Zamanlama Biçimi:"
 AI_BTN_TEST_CONN = "Bağlantıyı Test Et"
 AI_BTN_LIST_MODELS = "Kullanılabilir Modelleri Listele"
 AI_BTN_SAVE_CONFIG = "Ayarları Kaydet"
-AI_MSG_SAVED = "Yapay zeka ayarları config/app_config.json dosyasına kaydedildi."
+AI_MSG_SAVED = "API anahtarı (.env) ve model ayarları (app_config.json) kaydedildi."
 
 LYR_PAGE_TITLE = "Sözleri Saniyeye Oturtma (Yapay Zeka ve Manuel Düzenleme)"
 LYR_BTN_SELECT_TXT = "1. Söz Dosyası Seç (.txt)..."
@@ -215,9 +226,9 @@ LYR_LBL_BULK_SHIFT = "Seçili Satırdan İtibaren Toplu Kaydır (sn):"
 LYR_BTN_BULK_APPLY = "Toplu Kaydır"
 LYR_BTN_APPLY_MANUAL_TIMES = "Kutudaki Zamanları Satıra Uygula"
 
-LYR_LBL_EXPORT_FMT = "Çıktı Biçimi:"
-LYR_BTN_EXPORT = "Zamanlı Sözleri Kaydet (.srt / .lrc / .vtt)"
-LYR_DLG_EXPORT_TITLE = "Zamanlanmış Sözleri Kaydet"
+LYR_LBL_EXPORT_FMT = "İndirme Biçimi:"
+LYR_BTN_EXPORT = "⬇ Zamanlı Sözleri Bilgisayara İndir (.srt / .lrc / .vtt)"
+LYR_DLG_EXPORT_TITLE = "Zamanlanmış Sözleri Bilgisayara İndir / Kaydet"
 
 # Çok Kanallı Stüdyo Sayfası (STU-01..08, PRJ-01..02)
 STU_PAGE_TITLE = "Çok Kanallı Stüdyo (Görsel + Video + Müzik + Altyazı Birleştirici)"
@@ -250,7 +261,35 @@ STU_LBL_TRANS_TYPE = "Geçiş Türü:"
 STU_LBL_TRANS_DUR = "Geçiş Süresi (sn):"
 STU_BTN_APPLY_CLIP = "Seçili Klibe Uygula"
 STU_BTN_APPLY_TRANS_ALL = "Geçişi Tüm Kliplere Uygula"
-STU_LBL_TOTAL_VISUAL = "Toplam Görsel/Video Süresi: {clock} ({seconds:.2f} sn)   |   Klip Sayısı: {count}"
+STU_LBL_TOTAL_VISUAL = (
+    "Görsel Süresi: {v_clock} ({v_sec:.1f} sn)  |  Müzik Süresi: {a_clock} ({a_sec:.1f} sn)  |  "
+    "Toplam Video Süresi (En Uzun Katman): {t_clock} ({t_sec:.1f} sn)  |  Klip: {count}"
+)
+
+STU_BTN_SWITCH_TO_TIMELINE = "🎬 Görünüm 2'ye Geç: Görsel Zaman Çizelgesi (Clipchamp Modu)"
+STU_BTN_SWITCH_TO_CLASSIC = "📋 Görünüm 1'e Geç: Klasik Liste (Kolay Mod)"
+STU_VIEW_BADGE_CLASSIC = "Aktif Görünüm: 1. Klasik Liste (Kolay Mod)"
+STU_VIEW_BADGE_TIMELINE = "Aktif Görünüm: 2. Görsel Zaman Çizelgesi (Sürükle & Kırp Modu)"
+
+STU_TL_TAB_MEDIA = "📁 Medyam"
+STU_TL_TAB_TRANSITIONS = "✨ Geçişler"
+STU_TL_BTN_IMPORT_ALL = "➕ Medya Ekle (Görsel / Video / Müzik / Altyazı)..."
+STU_TL_ALL_MEDIA_FILTER = (
+    "Tüm Stüdyo Medyaları (*.jpg *.jpeg *.png *.bmp *.webp *.mp4 *.mkv *.mov *.avi *.webm "
+    "*.mp3 *.wav *.m4a *.flac *.srt *.lrc *.vtt)"
+)
+STU_TL_HINT_DRAG = (
+    "İpucu: Aşağıdaki zaman çizelgesinde kliplerin sağ kenarından tutup çekerek süresini uzatıp "
+    "kısaltabilir, ortasından sürükleyip sırasını değiştirebilir ve iki klip arasındaki [+] "
+    "kutusuna tıklayarak geçiş seçebilirsiniz."
+)
+STU_TL_ZOOM_IN = "🔍+ Yakınlaştır"
+STU_TL_ZOOM_OUT = "🔍− Uzaklaştır"
+STU_TL_ZOOM_FIT = "↔ Sığdır"
+STU_TL_TRACK_SUB = "💬 Altyazı"
+STU_TL_TRACK_VIS = "🎬 Görsel/Video"
+STU_TL_TRACK_AUD = "🎵 Müzik"
+STU_TL_BLACK_GAP_TEXT = "⬛ Siyah / Arka Plan ({sec:.1f} sn — Müzik Devam Ediyor, Görsel Ekleyebilirsiniz)"
 
 STU_BTN_SELECT_MUSIC = "Müzik Dosyası Seç..."
 STU_BTN_CLEAR_MUSIC = "Müziği Kaldır"
@@ -264,9 +303,10 @@ STU_BTN_CLEAR_SUB = "Altyazıyı Kaldır"
 STU_NO_SUB = "Henüz altyazı eklenmedi."
 STU_LBL_SUB_OFFSET = "Altyazı Zaman Kaydırma (±sn):"
 
-STU_BTN_PREVIEW_10S = "▶ 10 sn Hızlı Önizleme Üret ve İzle"
-STU_BTN_EXPORT_VIDEO = "🎬 Videoyu Dışa Aktar (Filigransız MP4)"
-STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Dışa Aktar"
+STU_BTN_PREVIEW_FULL = "▶ Tam Videoyu Önizle (Baştan Sona İzle)"
+STU_BTN_PREVIEW_10S = "⚡ 10 sn Hızlı Test Önizlemesi"
+STU_BTN_EXPORT_VIDEO = "⬇ Videoyu Bilgisayara İndir / Dışa Aktar (1080p MP4)"
+STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Bilgisayara İndir / Kaydet"
 
 # Mevcut / Kayıtlı Projeler Sayfası (PRJ-01, PRJ-02)
 PRJ_PAGE_TITLE = "Mevcut ve Son Kayıtlı Projeler"

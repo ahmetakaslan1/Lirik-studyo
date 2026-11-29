@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## Faz 5 — Zaman çizelgesi, tam önizleme ve API anahtarı yönetimi (TAMAM, 2026-11-29, etiket: `faz-5-tamam`)
+
+- `ai/gemini_provider.py` ve `ui/pages/ai_settings_dialog.py`: Uygulama içinden göz (`👁 Göster / 🙈 Gizle`) düğmeli `GEMINI_API_KEY` girişi; anahtarı yalnızca yerel `.env` dosyasına yazar.
+- `modules/studio_export.py`: En uzun katmana (`max(görsel_süresi, müzik_süresi)`) göre toplam süre hesabı (müzik uzunsa görsellerden sonra arka plan rengiyle devam etme) ve baştan sona Tam Video Önizleme (`max_preview_seconds=None`).
+- `ui/widgets/studio_timeline_widget.py` ve `ui/pages/studio_page.py`: Clipchamp tarzı 2. Görünüm Modu (Görsel Zaman Çizelgesi STU-09: solda Medyam ve Türkçe Geçişler paneli, altta 3 katmanlı şerit, kenardan çekerek süre ayarı, sürükleyerek sıralama, `[+]` geçiş kutucukları) + Görünüm 1 (Klasik Liste) ile tek tıkla geçiş.
+- Tüm sayfalarda belirgin yeşil `⬇ Bilgisayara İndir / Kaydet` düğmeleri ve daha büyük/ferah Türkçe arayüz teması.
+- `tests/test_phase5_features.py`: `.env` API anahtarı gizleme/kaydetme, müzik görselden uzunken siyah arka planla tam süreye tamamlama, tam video önizleme ve çift görünüm / zaman çizelgesi etkileşim testleri (24/24 tam sistem regresyon testi geçti).
+
 ## Faz 4 — Stüdyo v1 ve Projeler (TAMAM, 2026-11-29, etiket: `faz-4-tamam`)
 
 - `project/` katmanı: `models.py` (`project.json` şema sürümü 1, görsel/müzik/altyazı katmanları, dinamik arka plan rengi, "Süreleri şarkıya oranla" STU-05), `storage.py` (kaydet/aç, eksik dosya kontrolü PRJ-01 ve son projeler listesi PRJ-02).

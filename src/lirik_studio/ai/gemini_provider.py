@@ -75,13 +75,35 @@ def _build_response_schema(timestamp_format: str) -> dict:
     }
 
 
-def _read_api_key(env_path: Path | None = None) -> str:
+def read_api_key_optional(env_path: Path | None = None) -> str:
+    """`.env` dosyasındaki `GEMINI_API_KEY` değerini döndürür; yoksa boş dizge döndürür."""
     target = env_path or ENV_PATH
+    if not target.exists():
+        return ""
     key = (dotenv_values(target).get("GEMINI_API_KEY") or "").strip()
-    if not key or key == "buraya_yazilir":
+    return "" if key == "buraya_yazilir" else key
+
+
+def save_api_key_to_env(api_key: str, env_path: Path | None = None) -> None:
+    """API anahtarını yalnızca yerel `.env` dosyasına yazar (Git'e veya loga girmez)."""
+    target = env_path or ENV_PATH
+    cleaned_key = api_key.strip()
+    existing_lines: list[str] = []
+    if target.exists():
+        for raw_line in target.read_text(encoding="utf-8").splitlines():
+            if not raw_line.strip().startswith("GEMINI_API_KEY="):
+                existing_lines.append(raw_line)
+    if cleaned_key:
+        existing_lines.append(f"GEMINI_API_KEY={cleaned_key}")
+    target.write_text("\n".join(existing_lines) + ("\n" if existing_lines else ""), encoding="utf-8")
+
+
+def _read_api_key(env_path: Path | None = None) -> str:
+    key = read_api_key_optional(env_path)
+    if not key:
         raise ConfigError(
-            ".env dosyasında geçerli bir GEMINI_API_KEY bulunamadı. "
-            "Lütfen proje klasöründeki .env dosyasına anahtarınızı ekleyin."
+            "Geçerli bir GEMINI_API_KEY bulunamadı. "
+            "Lütfen üst çubuktaki '⚙ Yapay Zeka Ayarları' penceresinden veya .env dosyasından anahtarınızı girin."
         )
     return key
 
