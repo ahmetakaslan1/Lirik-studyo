@@ -1,0 +1,290 @@
+"""Çok Kanallı Stüdyo projesinden tek `filter_complex` komutu üretip dışa aktaran modül (STU-01..08).
+
+Kurallar (02_MIMARI.md bölüm 6):
+- PySide6 bağımlılığı içermez.
+- Tüm görsel/video klipler `scale` + `pad` (seçilebilir arka plan rengi) + `setsar=1` + `fps` + `format=yuv420p`
+  ile normalize edilir. Görsellerde isteğe bağlı `zoompan` yavaş yakınlaştırma (STU-08) desteklenir.
+- Klipler `xfade` zinciriyle birleştirilir; videoların kendi sesleri çıktıya karışmaz.
+- Müzik `atrim` ile görüntü süresine göre kesilir; altyazı en sonda `ass` filtresiyle gömülür.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import shutil
+import tempfile
+
+from lirik_studio.core.app_config import load_app_config
+from lirik_studio.core.encoder_detection import get_video_encoder_args
+from lirik_studio.core.errors import ValidationError
+from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
+from lirik_studio.core.paths import FONTS_DIR
+from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
+from lirik_studio.formats.srt import SubtitleLine
+from lirik_studio.modules.subtitles import load_subtitle_file
+from lirik_studio.project.models import AssetItem, StudioProject, VisualClip
+
+
+def _ffmpeg_pad_color(hex_color: str) -> str:
+    cleaned = hex_color.strip().lstrip("#")
+    if len(cleaned) >= 6:
+        return f"0x{cleaned[:6].upper()}"
+    return "0x000000"
+
+
+def _resolve_clip_assets(project: StudioProject) -> list[tuple[VisualClip, AssetItem]]:
+    if not project.tracks.visual:
+        raise ValidationError("Stüdyo projesinde en az 1 görsel veya video klip bulunmalıdır.")
+    resolved: list[tuple[VisualClip, AssetItem]] = []
+    for clip in project.tracks.visual:
+        asset = project.get_asset(clip.asset_id)
+        if asset is None:
+            raise ValidationError(f"Klip varlığı bulunamadı: {clip.asset_id}")
+        p = Path(asset.path)
+        if not p.exists():
+            raise ValidationError(f"Klip dosyası diskte bulunamadı: {p.name}", detail=str(p))
+        resolved.append((clip, asset))
+    return resolved
+
+
+def build_studio_ffmpeg_args(
+    project: StudioProject,
+    width: int,
+    height: int,
+    fps: int,
+    max_duration: float | None = None,
+    has_ass_in_workdir: bool = False,
+    is_preview: bool = False,
+) -> tuple[list[str], float]:
+    """Proje modelinden FFmpeg argüman listesini ve beklenen çıktı süresini üretir."""
+    clip_pairs = _resolve_clip_assets(project)
+    bg_hex = _ffmpeg_pad_color(project.settings.background_color)
+
+    # Önizlemede yalnızca hedef süreye yetecek kadar klip dahil et
+    active_pairs: list[tuple[VisualClip, AssetItem, float]] = []
+    accum = 0.0
+    for clip, asset in clip_pairs:
+        dur = max(0.5, float(clip.duration))
+        if max_duration is not None and accum >= max_duration + 1.5:
+            break
+        active_pairs.append((clip, asset, dur))
+        accum += dur
+
+    input_args: list[str] = []
+    filter_parts: list[str] = []
+
+    for idx, (clip, asset, dur) in enumerate(active_pairs):
+        file_str = str(Path(asset.path).resolve())
+        if asset.type == "image":
+            input_args.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", file_str])
+        else:
+            if clip.trim_in > 0:
+                input_args.extend(["-ss", f"{clip.trim_in:.3f}"])
+            input_args.extend(["-t", f"{dur:.3f}", "-i", file_str])
+
+        base_norm = (
+            f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={bg_hex},setsar=1"
+        )
+        if asset.type == "image" and clip.zoom:
+            # STU-08: Görsellerde yavaş yakınlaştırma (zoompan, d=1 her giriş karesine kademeli zoom uygular)
+            filter_parts.append(
+                f"{base_norm},"
+                f"zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={width}x{height}:fps={fps},setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+            )
+        else:
+            filter_parts.append(
+                f"{base_norm},fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{idx}]"
+            )
+
+    # Klipleri xfade veya concat zinciriyle birleştir
+    prev_label = "v0"
+    net_duration = active_pairs[0][2]
+
+    for idx in range(1, len(active_pairs)):
+        prev_clip, _, prev_dur = active_pairs[idx - 1]
+        _, _, cur_dur = active_pairs[idx]
+        tr = prev_clip.transition_out
+        out_label = f"vx{idx}"
+
+        if tr and tr.type and tr.type != "none" and tr.duration > 0:
+            eff_tr_dur = round(min(tr.duration, prev_dur * 0.45, cur_dur * 0.45), 3)
+            offset = round(max(0.05, net_duration - eff_tr_dur), 3)
+            filter_parts.append(
+                f"[{prev_label}][v{idx}]xfade=transition={tr.type}:"
+                f"duration={eff_tr_dur:.3f}:offset={offset:.3f}[{out_label}]"
+            )
+            net_duration = round(net_duration + cur_dur - eff_tr_dur, 3)
+        else:
+            filter_parts.append(f"[{prev_label}][v{idx}]concat=n=2:v=1:a=0[{out_label}]")
+            net_duration = round(net_duration + cur_dur, 3)
+
+        prev_label = out_label
+
+    final_duration = min(net_duration, max_duration) if max_duration is not None else net_duration
+
+    # Altyazı varsa görüntü zincirinin en sonuna ass filtresi ekle
+    if has_ass_in_workdir:
+        filter_parts.append(f"[{prev_label}]ass=sub.ass:fontsdir=fonts[vfinal]")
+        video_map = "[vfinal]"
+    else:
+        video_map = f"[{prev_label}]"
+
+    # Müzik katmanı (videoların kendi sesleri kullanılmaz; ses yalnızca müzik katmanından gelir)
+    audio_map_args: list[str] = ["-an"]
+    if project.tracks.audio:
+        audio_clip = project.tracks.audio[0]
+        audio_asset = project.get_asset(audio_clip.asset_id)
+        if audio_asset and Path(audio_asset.path).exists():
+            audio_idx = len(active_pairs)
+            input_args.extend(["-i", str(Path(audio_asset.path).resolve())])
+            trim_start = max(0.0, audio_clip.trim_in)
+            clip_max_dur = (
+                min(final_duration, audio_clip.duration)
+                if audio_clip.duration and audio_clip.duration > 0
+                else final_duration
+            )
+            vol = max(0.0, audio_clip.volume)
+            filter_parts.append(
+                f"[{audio_idx}:a]atrim=start={trim_start:.3f}:duration={clip_max_dur:.3f},"
+                f"asetpts=PTS-STARTPTS,volume={vol:.2f}[aout]"
+            )
+            audio_map_args = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+
+    if is_preview:
+        video_enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    else:
+        try:
+            cfg = load_app_config()
+            prefer_nvenc = cfg.ffmpeg.prefer_nvenc
+            crf = cfg.ffmpeg.video_crf
+        except Exception:  # noqa: BLE001
+            prefer_nvenc = True
+            crf = 18
+        video_enc = get_video_encoder_args(prefer_nvenc=prefer_nvenc, crf=crf)
+
+    args = [
+        *input_args,
+        "-filter_complex", ";".join(filter_parts),
+        "-map", video_map,
+        *video_enc,
+        *audio_map_args,
+        "-movflags", "+faststart",
+        "-t", f"{final_duration:.3f}",
+    ]
+    return args, final_duration
+
+
+def _prepare_studio_ass_workdir(
+    work_dir: Path,
+    project: StudioProject,
+    width: int,
+    height: int,
+    extra_fonts: list[Path] | None = None,
+) -> bool:
+    if not project.tracks.subtitle:
+        return False
+    sub_clip = project.tracks.subtitle[0]
+    sub_asset = project.get_asset(sub_clip.asset_id)
+    if sub_asset is None or not Path(sub_asset.path).exists():
+        return False
+
+    raw_lines = load_subtitle_file(Path(sub_asset.path))
+    if not raw_lines:
+        return False
+
+    shifted = [
+        SubtitleLine(
+            start=max(0.0, round(ln.start + sub_clip.offset, 3)),
+            end=max(0.05, round(ln.end + sub_clip.offset, 3)),
+            text=ln.text,
+        )
+        for ln in raw_lines
+        if ln.end + sub_clip.offset > 0
+    ]
+    if not shifted:
+        return False
+
+    style = project.subtitle_styles[0] if project.subtitle_styles else SubtitleStyle()
+    fonts_dir = work_dir / "fonts"
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    if FONTS_DIR.exists():
+        for fp in FONTS_DIR.glob("*.[to]tf"):
+            shutil.copy2(fp, fonts_dir / fp.name)
+    for extra in extra_fonts or []:
+        if extra.exists() and extra.suffix.lower() in {".ttf", ".otf"}:
+            shutil.copy2(extra, fonts_dir / extra.name)
+
+    write_ass_file(work_dir / "sub.ass", shifted, style, play_res_x=width, play_res_y=height)
+    return True
+
+
+def export_studio_project(
+    project: StudioProject,
+    output_path: Path,
+    resolution_override: tuple[int, int] | None = None,
+    extra_fonts: list[Path] | None = None,
+    progress_callback: ProgressCallback | None = None,
+    cancel_check: CancelCheck | None = None,
+) -> Path:
+    """Stüdyo projesini filigransız tam video olarak dışa aktarır (STU-07)."""
+    res = resolution_override or (project.settings.resolution[0], project.settings.resolution[1])
+    width, height = int(res[0]), int(res[1])
+    fps = int(project.settings.fps or 30)
+
+    with tempfile.TemporaryDirectory(prefix="lirik_studio_exp_") as tmp:
+        work = Path(tmp)
+        has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
+        args, total_dur = build_studio_ffmpeg_args(
+            project=project,
+            width=width,
+            height=height,
+            fps=fps,
+            max_duration=None,
+            has_ass_in_workdir=has_ass,
+            is_preview=False,
+        )
+        run_ffmpeg_command(
+            args=args,
+            output_path=output_path.resolve(),
+            total_duration=total_dur,
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
+            cwd=work,
+        )
+    return output_path
+
+
+def render_studio_preview(
+    project: StudioProject,
+    output_path: Path,
+    max_preview_seconds: float = 10.0,
+    extra_fonts: list[Path] | None = None,
+    progress_callback: ProgressCallback | None = None,
+    cancel_check: CancelCheck | None = None,
+) -> Path:
+    """Stüdyo projesinden 640x360 çözünürlüklü, en fazla 10 sn'lik hızlı önizleme üretir (STU-06)."""
+    width, height = 640, 360
+    fps = int(project.settings.fps or 30)
+
+    with tempfile.TemporaryDirectory(prefix="lirik_studio_prev_") as tmp:
+        work = Path(tmp)
+        has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
+        args, total_dur = build_studio_ffmpeg_args(
+            project=project,
+            width=width,
+            height=height,
+            fps=fps,
+            max_duration=max_preview_seconds,
+            has_ass_in_workdir=has_ass,
+            is_preview=True,
+        )
+        run_ffmpeg_command(
+            args=args,
+            output_path=output_path.resolve(),
+            total_duration=total_dur,
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
+            cwd=work,
+        )
+    return output_path

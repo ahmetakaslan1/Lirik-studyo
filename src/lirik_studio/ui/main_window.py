@@ -5,6 +5,8 @@ tüm sayfalar `QScrollArea` içinde olduğundan küçük ekranlarda bile aşağ�
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -27,6 +29,8 @@ from lirik_studio.ui.home_screen import HomeScreen
 from lirik_studio.ui.pages.ai_settings_dialog import AISettingsDialog
 from lirik_studio.ui.pages.audio_cutter_page import AudioCutterPage
 from lirik_studio.ui.pages.lyrics_sync_page import LyricsSyncPage
+from lirik_studio.ui.pages.projects_page import ProjectsPage
+from lirik_studio.ui.pages.studio_page import StudioPage
 from lirik_studio.ui.pages.subtitles_page import SubtitlesPage
 from lirik_studio.ui.pages.video_cutter_page import VideoCutterPage
 
@@ -86,21 +90,29 @@ class MainWindow(QMainWindow):
         self.video_cutter_page = VideoCutterPage(self.app_state, self)
         self.subtitles_page = SubtitlesPage(self.app_state, self)
         self.lyrics_sync_page = LyricsSyncPage(self.app_state, self)
+        self.studio_page = StudioPage(self.app_state, self)
+        self.projects_page = ProjectsPage(self)
 
         self._home_scroll = _wrap_in_scroll(self.home_screen, self)
         self._audio_scroll = _wrap_in_scroll(self.audio_cutter_page, self)
         self._video_scroll = _wrap_in_scroll(self.video_cutter_page, self)
         self._subtitles_scroll = _wrap_in_scroll(self.subtitles_page, self)
         self._lyrics_scroll = _wrap_in_scroll(self.lyrics_sync_page, self)
+        self._studio_scroll = _wrap_in_scroll(self.studio_page, self)
+        self._projects_scroll = _wrap_in_scroll(self.projects_page, self)
 
         self.stack.addWidget(self._home_scroll)
         self.stack.addWidget(self._audio_scroll)
         self.stack.addWidget(self._video_scroll)
         self.stack.addWidget(self._subtitles_scroll)
         self.stack.addWidget(self._lyrics_scroll)
+        self.stack.addWidget(self._studio_scroll)
+        self.stack.addWidget(self._projects_scroll)
         root_layout.addWidget(self.stack, stretch=1)
 
         self.home_screen.module_selected.connect(self.open_module)
+        self.projects_page.new_project_requested.connect(self._on_new_project_from_projects_page)
+        self.projects_page.open_project_requested.connect(self._on_open_project_from_projects_page)
         self._load_config()
 
         if check_ffmpeg_on_startup:
@@ -145,6 +157,21 @@ class MainWindow(QMainWindow):
         elif module_key == "lyrics_sync":
             self.stack.setCurrentWidget(self._lyrics_scroll)
             self.btn_home.setVisible(True)
+        elif module_key == "studio":
+            self.stack.setCurrentWidget(self._studio_scroll)
+            self.btn_home.setVisible(True)
+        elif module_key == "project":
+            self.projects_page.refresh_recent_list()
+            self.stack.setCurrentWidget(self._projects_scroll)
+            self.btn_home.setVisible(True)
+
+    def _on_new_project_from_projects_page(self) -> None:
+        self.studio_page.start_new_project()
+        self.open_module("studio")
+
+    def _on_open_project_from_projects_page(self, project_path: Path) -> None:
+        self.studio_page.load_project_from_path(project_path)
+        self.open_module("studio")
 
     def open_ai_settings(self) -> None:
         """Yapay zeka ayarları penceresini açar ve kaydedilirse üst rozeti yeniler (AI-03)."""

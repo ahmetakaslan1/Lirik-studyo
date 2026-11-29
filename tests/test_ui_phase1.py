@@ -33,9 +33,7 @@ def test_home_screen_six_bubbles_scroll_and_navigation() -> None:
 
     cards = win.home_screen.cards
     assert len(cards) == 6
-    assert cards["audio_cutter"].spec.enabled is True
-    assert cards["video_cutter"].spec.enabled is True
-    assert cards["subtitles"].spec.enabled is True
+    assert all(card.spec.enabled for card in cards.values())
 
     # Model adı rozeti app_config.json'dan okunmalı (AI-01)
     assert "gemini-3.8-flash" in win.lbl_model_badge.text()
