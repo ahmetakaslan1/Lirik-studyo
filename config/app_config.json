@@ -1,0 +1,17 @@
+{
+  "ai": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "temperature": 0,
+    "max_audio_minutes": 10,
+    "timestamp_format": "seconds"
+  },
+  "ffmpeg": {
+    "prefer_nvenc": true,
+    "video_crf": 18,
+    "default_fps": 30
+  },
+  "export": {
+    "default_resolution": "1080p"
+  }
+}

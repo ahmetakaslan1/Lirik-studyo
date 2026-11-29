@@ -1,0 +1,8 @@
+# Değişiklik Günlüğü
+
+## Faz 0 — Kurulum ve deneyler (devam ediyor, dal: `faz-0-kurulum`)
+
+- Git deposu, `.gitignore`, `.env.example`, `requirements.txt`, `.venv` (Python 3.12), klasör iskeleti.
+- `config/app_config.json`, `ai/prompts/align_lyrics.md`.
+- Noto Sans, Noto Sans Arabic, Noto Sans JP fontları ve OFL lisansı (`assets/fonts/`).
+- `tools/check_env.py`, `tools/list_models.py`.
