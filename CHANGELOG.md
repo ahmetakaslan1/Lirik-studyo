@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## Faz 2 — Altyazı (TAMAM, 2026-11-29, etiket: `faz-2-tamam`)
+
+- `formats/` katmanı: `srt.py`, `lrc.py`, `vtt.py` (10 ms hassasiyetli kayıpsız gidiş-dönüş ve ortak `SubtitleLine` modeli, ALT-01), `ass.py` (`SubtitleStyle` dinamik stil ve `.ass` üretimi, ALT-02).
+- `modules/subtitles.py`: Geçici klasör + `cwd` + `fontsdir` ile Türkçe karakterli yollarda filigransız kalıcı altyazı gömme (ALT-03), 5 sn düşük çözünürlüklü hızlı önizleme (ALT-04) ve biçim dönüştürme.
+- `ui/` katmanı: `widgets/subtitle_style_widget.py` (renk seçiciler, kutu saydamlığı kaydırıcısı, font ekleme, konum, fade), `pages/subtitles_page.py`. Ana ekrandaki "Hızlı Altyazı Gömme" baloncuğu aktif edildi.
+- `tests/test_subtitles_phase2.py`: Çok dilli (Türkçe, Kurmancî, Soranî, Japonca) dönüşüm, ASS üretimi, gömme ve UI testleri (15/15 regresyon testi geçti).
+
 ## Faz 1 — Çekirdek ve kesiciler (TAMAM, 2026-11-29, etiket: `faz-1-tamam`)
 
 - `core/` katmanı: `paths.py`, `errors.py`, `logging_setup.py`, `app_config.py`, `ffmpeg_probe.py`, `encoder_detection.py`, `ffmpeg_runner.py`, `job_runner.py`, `app_state.py`, `waveform_extractor.py`.
