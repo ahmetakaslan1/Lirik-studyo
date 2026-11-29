@@ -1,10 +1,10 @@
-﻿# Değişiklik Günlüğü
+# Değişiklik Günlüğü
 
 ## Faz 1 — Çekirdek ve kesiciler (onay bekliyor, dal: `faz-1-cekirdek`)
 
-- `core/` katmanı: `paths.py`, `errors.py`, `logging_setup.py`, `app_config.py`, `ffmpeg_probe.py`, `encoder_detection.py`, `ffmpeg_runner.py`, `job_runner.py`, `app_state.py`.
+- `core/` katmanı: `paths.py`, `errors.py`, `logging_setup.py`, `app_config.py`, `ffmpeg_probe.py`, `encoder_detection.py`, `ffmpeg_runner.py`, `job_runner.py`, `app_state.py`, `waveform_extractor.py`.
 - `modules/` katmanı (arayüzsüz): `audio_cutter.py` (MP3/WAV ses kesme, SES-01), `video_cutter.py` (hassas/hızlı aralık kesme VID-01, ikiye bölme VID-02, aralıkları atıp birleştirme VID-03).
-- `ui/` katmanı ve `main.py`: `strings_tr.py` (tüm Türkçe metinler), `widgets/media_player_widget.py` (`QMediaPlayer` oynatıcı), `home_screen.py` (6 baloncuk ANA-01), `pages/audio_cutter_page.py`, `pages/video_cutter_page.py`, `main_window.py`.
+- `ui/` katmanı ve `main.py`: `strings_tr.py` (tüm Türkçe metinler), `widgets/media_player_widget.py` (`QMediaPlayer` oynatıcı), `widgets/time_input_widget.py` (`DD:SS.s` + `saniye` çift yönlü zaman girişi), `widgets/trim_bar_widget.py` (iki yandan sürüklemeli dalga formu kırpma şeridi), `home_screen.py` (6 baloncuk ANA-01), `pages/audio_cutter_page.py`, `pages/video_cutter_page.py`, `main_window.py`.
 - `tests/`: `test_app_config.py`, `test_ffmpeg_runner.py`, `test_cutters.py`, `test_ui_phase1.py` (11/11 test geçti).
 
 ## Faz 0 — Kurulum ve deneyler (TAMAM, 2026-11-29, etiket: `faz-0-tamam`)

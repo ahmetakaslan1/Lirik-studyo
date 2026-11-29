@@ -83,9 +83,13 @@ class MediaPlayerWidget(QWidget):
         self._player.durationChanged.connect(self._on_duration_changed)
         self._player.playbackStateChanged.connect(self._on_state_changed)
 
-    def load_media(self, file_path: Path) -> None:
+    def load_media(self, file_path: Path, known_duration_sec: float | None = None) -> None:
         """Verilen ses veya video dosyasını oynatıcıya yükler."""
         self.stop()
+        if known_duration_sec is not None and known_duration_sec > 0:
+            self._duration_ms = int(round(known_duration_sec * 1000))
+            self._slider.setRange(0, self._duration_ms)
+            self._update_time_label(0)
         self._player.setSource(QUrl.fromLocalFile(str(file_path)))
         self._btn_play.setEnabled(True)
         self._btn_stop.setEnabled(True)
@@ -94,6 +98,13 @@ class MediaPlayerWidget(QWidget):
     def current_seconds(self) -> float:
         """Oynatıcının o anki konumunu saniye cinsinden döndürür."""
         return round(self._player.position() / 1000.0, 2)
+
+    def seek_to_seconds(self, seconds: float) -> None:
+        """Oynatıcıyı verilen saniye konumuna taşır."""
+        target_ms = max(0, min(self._duration_ms, int(round(seconds * 1000))))
+        self._player.setPosition(target_ms)
+        self._slider.setValue(target_ms)
+        self._update_time_label(target_ms)
 
     def toggle_play_pause(self) -> None:
         if self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:

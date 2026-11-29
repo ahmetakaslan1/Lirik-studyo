@@ -1,6 +1,7 @@
 """Video Kesici / Kırpıcı arayüz sayfası (VID-01, VID-02, VID-03 ve VID-04).
 
-3 sekmeli yapıyla:
+İki yandan sürüklemeli dalga formu şeridi (`TrimBarWidget`) ve hem `DD:SS.s` hem
+`saniye` destekli kutular (`DualTimeInputWidget`) içerir. 3 sekmeyle çalışır:
 1) Aralık Kes (hassas yeniden kodlama veya hızlı kopyalama),
 2) Belirli saniyede ikiye böl,
 3) Seçilen aralıkları at ve kalanları birleştir.
@@ -11,7 +12,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -36,6 +36,8 @@ from lirik_studio.modules.video_cutter import (
 )
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
+from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
+from lirik_studio.ui.widgets.trim_bar_widget import TrimBarWidget
 
 
 class VideoCutterPage(QWidget):
@@ -48,10 +50,11 @@ class VideoCutterPage(QWidget):
         self._last_output_path: Path | None = None
         self._active_job: BackgroundJob | None = None
         self._remove_ranges: list[tuple[float, float]] = []
+        self._syncing_range: bool = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 14, 24, 20)
-        root.setSpacing(10)
+        root.setContentsMargins(24, 12, 24, 16)
+        root.setSpacing(8)
 
         title_lbl = QLabel(S.VIDEO_PAGE_TITLE, self)
         title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
@@ -67,6 +70,10 @@ class VideoCutterPage(QWidget):
 
         self._player = MediaPlayerWidget(show_video=True, parent=self)
         root.addWidget(self._player)
+
+        # İki yandan sürüklemeli görsel kırpma şeridi
+        self._trim_bar = TrimBarWidget(self)
+        root.addWidget(self._trim_bar)
 
         self._tabs = QTabWidget(self)
         self._tabs.addTab(self._build_range_tab(), S.VIDEO_TAB_RANGE)
@@ -97,24 +104,28 @@ class VideoCutterPage(QWidget):
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
 
+        self._spin_cut_start.valueChanged.connect(self._on_cut_spins_changed)
+        self._spin_cut_end.valueChanged.connect(self._on_cut_spins_changed)
+        self._spin_rem_start.valueChanged.connect(self._on_rem_spins_changed)
+        self._spin_rem_end.valueChanged.connect(self._on_rem_spins_changed)
+        self._trim_bar.range_changed.connect(self._on_trim_bar_dragged)
+        self._trim_bar.seek_requested.connect(self._player.seek_to_seconds)
+        self._player.position_seconds_changed.connect(self._trim_bar.set_playhead)
+
     def _build_range_tab(self) -> QWidget:
         tab = QWidget(self)
         layout = QVBoxLayout(tab)
         row = QHBoxLayout()
         row.addWidget(QLabel(S.AUDIO_LBL_START, tab))
-        self._spin_cut_start = QDoubleSpinBox(tab)
-        self._spin_cut_start.setRange(0.0, 36000.0)
-        self._spin_cut_start.setDecimals(2)
+        self._spin_cut_start = DualTimeInputWidget(tab)
         row.addWidget(self._spin_cut_start)
         btn_s = QPushButton(S.BTN_SET_START_FROM_PLAYER, tab)
         btn_s.clicked.connect(lambda: self._spin_cut_start.setValue(self._player.current_seconds()))
         row.addWidget(btn_s)
 
-        row.addSpacing(14)
+        row.addSpacing(12)
         row.addWidget(QLabel(S.AUDIO_LBL_END, tab))
-        self._spin_cut_end = QDoubleSpinBox(tab)
-        self._spin_cut_end.setRange(0.0, 36000.0)
-        self._spin_cut_end.setDecimals(2)
+        self._spin_cut_end = DualTimeInputWidget(tab)
         row.addWidget(self._spin_cut_end)
         btn_e = QPushButton(S.BTN_SET_END_FROM_PLAYER, tab)
         btn_e.clicked.connect(lambda: self._spin_cut_end.setValue(self._player.current_seconds()))
@@ -140,9 +151,7 @@ class VideoCutterPage(QWidget):
         layout = QVBoxLayout(tab)
         row = QHBoxLayout()
         row.addWidget(QLabel(S.VIDEO_LBL_SPLIT_SEC, tab))
-        self._spin_split = QDoubleSpinBox(tab)
-        self._spin_split.setRange(0.0, 36000.0)
-        self._spin_split.setDecimals(2)
+        self._spin_split = DualTimeInputWidget(tab)
         row.addWidget(self._spin_split)
         btn_sp = QPushButton(S.BTN_SET_SPLIT_FROM_PLAYER, tab)
         btn_sp.clicked.connect(lambda: self._spin_split.setValue(self._player.current_seconds()))
@@ -164,18 +173,14 @@ class VideoCutterPage(QWidget):
         layout = QVBoxLayout(tab)
         row = QHBoxLayout()
         row.addWidget(QLabel(S.VIDEO_LBL_REM_START, tab))
-        self._spin_rem_start = QDoubleSpinBox(tab)
-        self._spin_rem_start.setRange(0.0, 36000.0)
-        self._spin_rem_start.setDecimals(2)
+        self._spin_rem_start = DualTimeInputWidget(tab)
         row.addWidget(self._spin_rem_start)
         btn_rs = QPushButton(S.BTN_SET_START_FROM_PLAYER, tab)
         btn_rs.clicked.connect(lambda: self._spin_rem_start.setValue(self._player.current_seconds()))
         row.addWidget(btn_rs)
 
         row.addWidget(QLabel(S.VIDEO_LBL_REM_END, tab))
-        self._spin_rem_end = QDoubleSpinBox(tab)
-        self._spin_rem_end.setRange(0.0, 36000.0)
-        self._spin_rem_end.setDecimals(2)
+        self._spin_rem_end = DualTimeInputWidget(tab)
         row.addWidget(self._spin_rem_end)
         btn_re = QPushButton(S.BTN_SET_END_FROM_PLAYER, tab)
         btn_re.clicked.connect(lambda: self._spin_rem_end.setValue(self._player.current_seconds()))
@@ -187,7 +192,7 @@ class VideoCutterPage(QWidget):
         layout.addLayout(row)
 
         self._list_remove = QListWidget(tab)
-        self._list_remove.setMaximumHeight(90)
+        self._list_remove.setMaximumHeight(80)
         layout.addWidget(self._list_remove)
 
         act_row = QHBoxLayout()
@@ -213,22 +218,70 @@ class VideoCutterPage(QWidget):
         self._lbl_file_info.setText(
             S.VIDEO_FILE_INFO.format(
                 name=path.name,
+                clock=seconds_to_clock_text(info.duration),
                 duration=info.duration,
                 width=info.width or 0,
                 height=info.height or 0,
             )
         )
         max_d = max(0.1, info.duration)
-        for spin in (self._spin_cut_start, self._spin_cut_end, self._spin_split, self._spin_rem_start, self._spin_rem_end):
-            spin.setMaximum(max_d)
-        self._spin_cut_start.setValue(0.0)
-        self._spin_cut_end.setValue(round(info.duration, 2))
-        self._spin_split.setValue(round(info.duration / 2.0, 2))
+        self._syncing_range = True
+        try:
+            for spin in (self._spin_cut_start, self._spin_cut_end, self._spin_split, self._spin_rem_start, self._spin_rem_end):
+                spin.setMaximum(max_d)
+            self._spin_cut_start.setValue(0.0)
+            self._spin_cut_end.setValue(round(info.duration, 2))
+            self._spin_split.setValue(round(info.duration / 2.0, 2))
+            self._spin_rem_start.setValue(0.0)
+            self._spin_rem_end.setValue(round(info.duration, 2))
+            self._trim_bar.load_media(path, info.duration)
+        finally:
+            self._syncing_range = False
+
         self._remove_ranges.clear()
         self._list_remove.clear()
-        self._player.load_media(path)
+        self._player.load_media(path, known_duration_sec=info.duration)
         self._set_action_buttons_enabled(True)
         self._lbl_status.setText(S.STATUS_READY)
+
+    def _on_cut_spins_changed(self, _val: float) -> None:
+        if self._syncing_range or self._tabs.currentIndex() != 0:
+            return
+        self._syncing_range = True
+        try:
+            self._trim_bar.set_range(self._spin_cut_start.value(), self._spin_cut_end.value())
+        finally:
+            self._syncing_range = False
+
+    def _on_rem_spins_changed(self, _val: float) -> None:
+        if self._syncing_range or self._tabs.currentIndex() != 2:
+            return
+        self._syncing_range = True
+        try:
+            self._trim_bar.set_range(self._spin_rem_start.value(), self._spin_rem_end.value())
+        finally:
+            self._syncing_range = False
+
+    def _on_trim_bar_dragged(self, start_sec: float, end_sec: float) -> None:
+        if self._syncing_range:
+            return
+        self._syncing_range = True
+        try:
+            tab_idx = self._tabs.currentIndex()
+            if tab_idx == 1:
+                self._spin_split.setValue(start_sec)
+            elif tab_idx == 2:
+                self._spin_rem_start.setValue(start_sec)
+                self._spin_rem_end.setValue(end_sec)
+                self._spin_cut_start.setValue(start_sec)
+                self._spin_cut_end.setValue(end_sec)
+            else:
+                self._spin_cut_start.setValue(start_sec)
+                self._spin_cut_end.setValue(end_sec)
+                self._spin_rem_start.setValue(start_sec)
+                self._spin_rem_end.setValue(end_sec)
+        finally:
+            self._syncing_range = False
 
     def _on_select_file(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.VIDEO_BTN_SELECT_FILE, "", S.VIDEO_FILE_FILTER)
@@ -241,7 +294,14 @@ class VideoCutterPage(QWidget):
             QMessageBox.warning(self, S.DLG_WARN_TITLE, "Bitiş saniyesi başlangıçtan büyük olmalıdır.")
             return
         self._remove_ranges.append((s, e))
-        self._list_remove.addItem(S.VIDEO_REMOVE_ITEM_FMT.format(start=s, end=e))
+        self._list_remove.addItem(
+            S.VIDEO_REMOVE_ITEM_FMT.format(
+                start_clock=seconds_to_clock_text(s),
+                start=s,
+                end_clock=seconds_to_clock_text(e),
+                end=e,
+            )
+        )
 
     def _on_delete_selected_range(self) -> None:
         row = self._list_remove.currentRow()

@@ -1,7 +1,8 @@
 """MP3 / Ses Kesici arayüz sayfası (SES-01 ve SES-02 kısayol olayı).
 
-Ses dosyasını açar, `MediaPlayerWidget` ile çalar, başlangıç/bitiş saniyesini
-alarak `BackgroundJob` üzerinden arayüzü dondurmadan kesip kaydeder.
+Ses dosyasını açar, `MediaPlayerWidget` ile çalar, iki yandan sürüklemeli dalga
+formu şeridi (`TrimBarWidget`) ve hem `DD:SS.s` hem `saniye` destekli kutularla
+(`DualTimeInputWidget`) kesim aralığını belirleyip arka planda keser.
 """
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -29,6 +29,8 @@ from lirik_studio.core.paths import EXPORTS_DIR, ensure_runtime_dirs
 from lirik_studio.modules.audio_cutter import cut_audio
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
+from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
+from lirik_studio.ui.widgets.trim_bar_widget import TrimBarWidget
 
 
 class AudioCutterPage(QWidget):
@@ -40,10 +42,11 @@ class AudioCutterPage(QWidget):
         self._input_path: Path | None = None
         self._last_output_path: Path | None = None
         self._active_job: BackgroundJob | None = None
+        self._syncing_range: bool = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 16, 24, 24)
-        root.setSpacing(14)
+        root.setSpacing(12)
 
         title_lbl = QLabel(S.AUDIO_PAGE_TITLE, self)
         title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
@@ -62,27 +65,25 @@ class AudioCutterPage(QWidget):
         self._player = MediaPlayerWidget(show_video=False, parent=self)
         root.addWidget(self._player)
 
-        # Kesim ayarları grubu
+        # İki yandan sürüklemeli dalga formu kırpma şeridi
+        self._trim_bar = TrimBarWidget(self)
+        root.addWidget(self._trim_bar)
+
+        # Kesim ayarları grubu (hem 00:00.0 hem saniye + Şu Anki An düğmeleri)
         cut_group = QGroupBox(self)
         cut_layout = QVBoxLayout(cut_group)
 
         range_row = QHBoxLayout()
         range_row.addWidget(QLabel(S.AUDIO_LBL_START, self))
-        self._spin_start = QDoubleSpinBox(self)
-        self._spin_start.setRange(0.0, 36000.0)
-        self._spin_start.setDecimals(2)
-        self._spin_start.setSingleStep(0.5)
+        self._spin_start = DualTimeInputWidget(self)
         range_row.addWidget(self._spin_start)
 
         self._btn_set_start = QPushButton(S.BTN_SET_START_FROM_PLAYER, self)
         range_row.addWidget(self._btn_set_start)
 
-        range_row.addSpacing(20)
+        range_row.addSpacing(18)
         range_row.addWidget(QLabel(S.AUDIO_LBL_END, self))
-        self._spin_end = QDoubleSpinBox(self)
-        self._spin_end.setRange(0.0, 36000.0)
-        self._spin_end.setDecimals(2)
-        self._spin_end.setSingleStep(0.5)
+        self._spin_end = DualTimeInputWidget(self)
         range_row.addWidget(self._spin_end)
 
         self._btn_set_end = QPushButton(S.BTN_SET_END_FROM_PLAYER, self)
@@ -132,12 +133,18 @@ class AudioCutterPage(QWidget):
         self._btn_set_end.clicked.connect(
             lambda: self._spin_end.setValue(self._player.current_seconds())
         )
+        self._spin_start.valueChanged.connect(self._on_spins_changed)
+        self._spin_end.valueChanged.connect(self._on_spins_changed)
+        self._trim_bar.range_changed.connect(self._on_trim_bar_dragged)
+        self._trim_bar.seek_requested.connect(self._player.seek_to_seconds)
+        self._player.position_seconds_changed.connect(self._trim_bar.set_playhead)
+
         self._btn_cut.clicked.connect(self._on_cut_clicked)
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
         self._btn_send_studio.clicked.connect(self._on_send_to_studio)
 
     def load_file(self, path: Path) -> None:
-        """Verilen ses dosyasını inceler ve arayüz alanlarını doldurur."""
+        """Verilen ses dosyasını inceler, dalga formunu çizer ve alanları doldurur."""
         try:
             info = probe_media(path)
         except UserFacingError as exc:
@@ -148,17 +155,44 @@ class AudioCutterPage(QWidget):
         self._lbl_file_info.setText(
             S.AUDIO_FILE_INFO.format(
                 name=path.name,
+                clock=seconds_to_clock_text(info.duration),
                 duration=info.duration,
                 codec=info.audio_codec or "-",
             )
         )
-        self._spin_start.setMaximum(max(0.1, info.duration))
-        self._spin_end.setMaximum(max(0.1, info.duration))
-        self._spin_start.setValue(0.0)
-        self._spin_end.setValue(round(info.duration, 2))
-        self._player.load_media(path)
+        max_d = max(0.1, info.duration)
+        self._syncing_range = True
+        try:
+            self._spin_start.setMaximum(max_d)
+            self._spin_end.setMaximum(max_d)
+            self._spin_start.setValue(0.0)
+            self._spin_end.setValue(round(info.duration, 2))
+            self._trim_bar.load_media(path, info.duration)
+        finally:
+            self._syncing_range = False
+
+        self._player.load_media(path, known_duration_sec=info.duration)
         self._btn_cut.setEnabled(True)
         self._lbl_status.setText(S.STATUS_READY)
+
+    def _on_spins_changed(self, _val: float) -> None:
+        if self._syncing_range:
+            return
+        self._syncing_range = True
+        try:
+            self._trim_bar.set_range(self._spin_start.value(), self._spin_end.value())
+        finally:
+            self._syncing_range = False
+
+    def _on_trim_bar_dragged(self, start_sec: float, end_sec: float) -> None:
+        if self._syncing_range:
+            return
+        self._syncing_range = True
+        try:
+            self._spin_start.setValue(start_sec)
+            self._spin_end.setValue(end_sec)
+        finally:
+            self._syncing_range = False
 
     def _on_select_file(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(

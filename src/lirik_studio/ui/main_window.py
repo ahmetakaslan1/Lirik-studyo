@@ -32,7 +32,7 @@ class MainWindow(QMainWindow):
     def __init__(self, check_ffmpeg_on_startup: bool = True) -> None:
         super().__init__()
         self.setWindowTitle(S.APP_TITLE)
-        self.resize(1040, 700)
+        self.resize(1140, 780)
         self._apply_theme()
 
         self.app_state = AppState(self)
