@@ -25,6 +25,7 @@ from lirik_studio.core.ffmpeg_probe import ensure_ffmpeg_binaries
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.home_screen import HomeScreen
 from lirik_studio.ui.pages.audio_cutter_page import AudioCutterPage
+from lirik_studio.ui.pages.subtitles_page import SubtitlesPage
 from lirik_studio.ui.pages.video_cutter_page import VideoCutterPage
 
 
@@ -77,14 +78,17 @@ class MainWindow(QMainWindow):
         self.home_screen = HomeScreen(self)
         self.audio_cutter_page = AudioCutterPage(self.app_state, self)
         self.video_cutter_page = VideoCutterPage(self.app_state, self)
+        self.subtitles_page = SubtitlesPage(self.app_state, self)
 
         self._home_scroll = _wrap_in_scroll(self.home_screen, self)
         self._audio_scroll = _wrap_in_scroll(self.audio_cutter_page, self)
         self._video_scroll = _wrap_in_scroll(self.video_cutter_page, self)
+        self._subtitles_scroll = _wrap_in_scroll(self.subtitles_page, self)
 
         self.stack.addWidget(self._home_scroll)
         self.stack.addWidget(self._audio_scroll)
         self.stack.addWidget(self._video_scroll)
+        self.stack.addWidget(self._subtitles_scroll)
         root_layout.addWidget(self.stack, stretch=1)
 
         self.home_screen.module_selected.connect(self.open_module)
@@ -125,6 +129,9 @@ class MainWindow(QMainWindow):
             self.btn_home.setVisible(True)
         elif module_key == "video_cutter":
             self.stack.setCurrentWidget(self._video_scroll)
+            self.btn_home.setVisible(True)
+        elif module_key == "subtitles":
+            self.stack.setCurrentWidget(self._subtitles_scroll)
             self.btn_home.setVisible(True)
 
     def _apply_theme(self) -> None:
