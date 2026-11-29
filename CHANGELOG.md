@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## Faz 4 — Stüdyo v1 ve Projeler (TAMAM, 2026-11-29, etiket: `faz-4-tamam`)
+
+- `project/` katmanı: `models.py` (`project.json` şema sürümü 1, görsel/müzik/altyazı katmanları, dinamik arka plan rengi, "Süreleri şarkıya oranla" STU-05), `storage.py` (kaydet/aç, eksik dosya kontrolü PRJ-01 ve son projeler listesi PRJ-02).
+- `modules/studio_export.py`: Tek `filter_complex` ile görsel ve video normalizasyonu (`scale+pad+setsar=1+fps+format=yuv420p`), `xfade` geçişleri (STU-04), görsellerde yavaş yakınlaştırma (`zoompan` STU-08), videoların kendi seslerini karıştırmama, müzik `atrim` kırpma (STU-02), ASS altyazı gömme (STU-03), 10 sn düşük çözünürlüklü hızlı önizleme (STU-06) ve 720p/1080p/4K filigransız dışa aktarma (STU-07).
+- `ui/` katmanı: `pages/studio_page.py`, `pages/projects_page.py`. Ana ekrandaki 6 baloncuğun tamamı aktif edildi; diğer modüllerdeki "Stüdyoya Gönder" kısayolları doğrudan aktif stüdyo projesine bağlandı (ANA-02, SES-02, VID-04, SOZ-08).
+- `tests/test_studio_phase4.py`: Proje kaydet/aç, eksik dosya kontrolü, süre oranlama, 5+ görsel + video + müzik + altyazı 1080p dışa aktarma, 10 sn önizleme ve kısayol testleri (21/21 tam sistem regresyon testi geçti).
+
 ## Faz 3 — Sözleri saniyeye oturtma (TAMAM, 2026-11-29, etiket: `faz-3-tamam`)
 
 - `formats/lyrics_txt.py`: `.txt` söz ayrıştırma ve `[Verse]`/`[Chorus]` etiket algılama (SOZ-01, SOZ-02).

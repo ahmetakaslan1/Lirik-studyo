@@ -107,7 +107,7 @@ class SubtitleStyleWidget(QGroupBox):
         row2.addStretch(1)
         layout.addLayout(row2)
 
-        # 3. Satır: Arka plan kutusu, Kutu rengi, Kutu saydamlığı, Fade-in / Fade-out
+        # 3. Satır: Arka plan kutusu, Kutu rengi, Kutu saydamlığı
         row3 = QHBoxLayout()
         self.chk_box = QCheckBox(S.SUB_CHK_BOX, self)
         row3.addWidget(self.chk_box)
@@ -119,27 +119,31 @@ class SubtitleStyleWidget(QGroupBox):
         self.slider_box_opacity = QSlider(Qt.Orientation.Horizontal, self)
         self.slider_box_opacity.setRange(0, 100)
         self.slider_box_opacity.setValue(50)
-        self.slider_box_opacity.setMaximumWidth(110)
+        self.slider_box_opacity.setMaximumWidth(120)
         row3.addWidget(self.slider_box_opacity)
         self.lbl_box_opacity_val = QLabel("50%", self)
         row3.addWidget(self.lbl_box_opacity_val)
+        row3.addStretch(1)
+        layout.addLayout(row3)
 
-        row3.addSpacing(12)
-        row3.addWidget(QLabel(S.SUB_LBL_FADE_IN, self))
+        # 4. Satır: Fade-in / Fade-out
+        row4 = QHBoxLayout()
+        row4.addWidget(QLabel(S.SUB_LBL_FADE_IN, self))
         self.spin_fade_in = QSpinBox(self)
         self.spin_fade_in.setRange(0, 3000)
         self.spin_fade_in.setSingleStep(50)
         self.spin_fade_in.setValue(200)
-        row3.addWidget(self.spin_fade_in)
+        row4.addWidget(self.spin_fade_in)
 
-        row3.addWidget(QLabel(S.SUB_LBL_FADE_OUT, self))
+        row4.addSpacing(14)
+        row4.addWidget(QLabel(S.SUB_LBL_FADE_OUT, self))
         self.spin_fade_out = QSpinBox(self)
         self.spin_fade_out.setRange(0, 3000)
         self.spin_fade_out.setSingleStep(50)
         self.spin_fade_out.setValue(200)
-        row3.addWidget(self.spin_fade_out)
-        row3.addStretch(1)
-        layout.addLayout(row3)
+        row4.addWidget(self.spin_fade_out)
+        row4.addStretch(1)
+        layout.addLayout(row4)
 
         self._update_color_swatches()
 

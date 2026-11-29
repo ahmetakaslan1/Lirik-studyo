@@ -219,4 +219,65 @@ LYR_LBL_EXPORT_FMT = "Çıktı Biçimi:"
 LYR_BTN_EXPORT = "Zamanlı Sözleri Kaydet (.srt / .lrc / .vtt)"
 LYR_DLG_EXPORT_TITLE = "Zamanlanmış Sözleri Kaydet"
 
+# Çok Kanallı Stüdyo Sayfası (STU-01..08, PRJ-01..02)
+STU_PAGE_TITLE = "Çok Kanallı Stüdyo (Görsel + Video + Müzik + Altyazı Birleştirici)"
+STU_LBL_PROJECT_NAME = "Proje Adı:"
+STU_DEFAULT_PROJECT_NAME = "Yeni Lirik Klip"
+STU_LBL_RESOLUTION = "Çıktı Çözünürlüğü:"
+STU_BTN_BG_COLOR = "Arka Plan Rengi Seç"
+STU_BTN_SAVE_PROJ = "💾 Projeyi Kaydet..."
+STU_BTN_OPEN_PROJ = "📂 Proje Aç..."
+STU_PROJ_FILTER = "Lirik Stüdyo Projesi (*.json)"
+
+STU_TAB_VISUAL = "1. 🖼 Görsel / Video Katmanı"
+STU_TAB_AUDIO = "2. 🎵 Müzik Katmanı"
+STU_TAB_SUBTITLE = "3. 💬 Altyazı ve Stil Katmanı"
+
+STU_BTN_ADD_VISUALS = "Görsel veya Video Ekle (Çoklu Seçim)..."
+STU_VISUAL_FILTER = "Görsel ve Videolar (*.jpg *.jpeg *.png *.bmp *.webp *.mp4 *.mkv *.mov *.avi *.webm)"
+STU_BTN_FIT_TO_AUDIO = "⚖ Süreleri Şarkıya Oranla"
+STU_COL_TYPE = "Tür"
+STU_COL_NAME = "Dosya Adı"
+STU_COL_DURATION = "Süre"
+STU_COL_TRIM = "Kırpma Başlangıcı"
+STU_COL_ZOOM = "Yavaş Zoom"
+STU_COL_TRANS = "Geçiş Efekti"
+
+STU_LBL_CLIP_DUR = "Klip Süresi:"
+STU_LBL_CLIP_TRIM = "Video Kırpma Başlangıcı:"
+STU_CHK_CLIP_ZOOM = "Yavaş Yakınlaştırma (Zoom)"
+STU_LBL_TRANS_TYPE = "Geçiş Türü:"
+STU_LBL_TRANS_DUR = "Geçiş Süresi (sn):"
+STU_BTN_APPLY_CLIP = "Seçili Klibe Uygula"
+STU_BTN_APPLY_TRANS_ALL = "Geçişi Tüm Kliplere Uygula"
+STU_LBL_TOTAL_VISUAL = "Toplam Görsel/Video Süresi: {clock} ({seconds:.2f} sn)   |   Klip Sayısı: {count}"
+
+STU_BTN_SELECT_MUSIC = "Müzik Dosyası Seç..."
+STU_BTN_CLEAR_MUSIC = "Müziği Kaldır"
+STU_NO_MUSIC = "Henüz müzik eklenmedi."
+STU_MUSIC_INFO = "Müzik: {name}   |   Toplam Süre: {clock} ({seconds:.2f} sn)"
+STU_LBL_MUSIC_TRIM = "Müzik Başlangıç Kırpması:"
+STU_LBL_MUSIC_VOL = "Ses Seviyesi (Çarpan):"
+
+STU_BTN_SELECT_SUB = "Altyazı Dosyası Seç (.srt / .lrc / .vtt)..."
+STU_BTN_CLEAR_SUB = "Altyazıyı Kaldır"
+STU_NO_SUB = "Henüz altyazı eklenmedi."
+STU_LBL_SUB_OFFSET = "Altyazı Zaman Kaydırma (±sn):"
+
+STU_BTN_PREVIEW_10S = "▶ 10 sn Hızlı Önizleme Üret ve İzle"
+STU_BTN_EXPORT_VIDEO = "🎬 Videoyu Dışa Aktar (Filigransız MP4)"
+STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Dışa Aktar"
+
+# Mevcut / Kayıtlı Projeler Sayfası (PRJ-01, PRJ-02)
+PRJ_PAGE_TITLE = "Mevcut ve Son Kayıtlı Projeler"
+PRJ_BTN_NEW = "✨ Yeni Boş Proje Başlat"
+PRJ_BTN_OPEN_DISK = "📂 Bilgisayardan Proje Dosyası (.json) Aç..."
+PRJ_BTN_OPEN_SELECTED = "Seçili Projeyi Stüdyoda Aç"
+PRJ_BTN_REFRESH = "🔄 Listeyi Yenile"
+PRJ_COL_NAME = "Proje Adı"
+PRJ_COL_PATH = "Dosya Yolu"
+PRJ_COL_DATE = "Son Güncelleme"
+PRJ_MSG_MISSING_FILES = "Proje açıldı ancak şu dosyalar diskte bulunamadı:\n\n{files}"
+
+
 
