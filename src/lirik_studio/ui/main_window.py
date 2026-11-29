@@ -24,7 +24,9 @@ from lirik_studio.core.errors import FFmpegMissingError, UserFacingError
 from lirik_studio.core.ffmpeg_probe import ensure_ffmpeg_binaries
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.home_screen import HomeScreen
+from lirik_studio.ui.pages.ai_settings_dialog import AISettingsDialog
 from lirik_studio.ui.pages.audio_cutter_page import AudioCutterPage
+from lirik_studio.ui.pages.lyrics_sync_page import LyricsSyncPage
 from lirik_studio.ui.pages.subtitles_page import SubtitlesPage
 from lirik_studio.ui.pages.video_cutter_page import VideoCutterPage
 
@@ -71,6 +73,10 @@ class MainWindow(QMainWindow):
         self.lbl_model_badge = QLabel("", self)
         self.lbl_model_badge.setStyleSheet("color: #94a3b8; font-size: 12px;")
         top_layout.addWidget(self.lbl_model_badge)
+
+        self.btn_ai_settings = QPushButton(S.BTN_AI_SETTINGS, self)
+        self.btn_ai_settings.clicked.connect(self.open_ai_settings)
+        top_layout.addWidget(self.btn_ai_settings)
         root_layout.addWidget(top_bar)
 
         # Kaydırılabilir sayfa yığını
@@ -79,16 +85,19 @@ class MainWindow(QMainWindow):
         self.audio_cutter_page = AudioCutterPage(self.app_state, self)
         self.video_cutter_page = VideoCutterPage(self.app_state, self)
         self.subtitles_page = SubtitlesPage(self.app_state, self)
+        self.lyrics_sync_page = LyricsSyncPage(self.app_state, self)
 
         self._home_scroll = _wrap_in_scroll(self.home_screen, self)
         self._audio_scroll = _wrap_in_scroll(self.audio_cutter_page, self)
         self._video_scroll = _wrap_in_scroll(self.video_cutter_page, self)
         self._subtitles_scroll = _wrap_in_scroll(self.subtitles_page, self)
+        self._lyrics_scroll = _wrap_in_scroll(self.lyrics_sync_page, self)
 
         self.stack.addWidget(self._home_scroll)
         self.stack.addWidget(self._audio_scroll)
         self.stack.addWidget(self._video_scroll)
         self.stack.addWidget(self._subtitles_scroll)
+        self.stack.addWidget(self._lyrics_scroll)
         root_layout.addWidget(self.stack, stretch=1)
 
         self.home_screen.module_selected.connect(self.open_module)
@@ -133,6 +142,15 @@ class MainWindow(QMainWindow):
         elif module_key == "subtitles":
             self.stack.setCurrentWidget(self._subtitles_scroll)
             self.btn_home.setVisible(True)
+        elif module_key == "lyrics_sync":
+            self.stack.setCurrentWidget(self._lyrics_scroll)
+            self.btn_home.setVisible(True)
+
+    def open_ai_settings(self) -> None:
+        """Yapay zeka ayarları penceresini açar ve kaydedilirse üst rozeti yeniler (AI-03)."""
+        dlg = AISettingsDialog(self)
+        if dlg.exec():
+            self._load_config()
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(

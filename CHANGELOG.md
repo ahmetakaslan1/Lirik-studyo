@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## Faz 3 — Sözleri saniyeye oturtma (TAMAM, 2026-11-29, etiket: `faz-3-tamam`)
+
+- `formats/lyrics_txt.py`: `.txt` söz ayrıştırma ve `[Verse]`/`[Chorus]` etiket algılama (SOZ-01, SOZ-02).
+- `ai/` katmanı: `base.py` (`LyricLine`, `AIProvider`), `usage_log.py` (`logs/ai_usage.jsonl` AI-02), `gemini_provider.py` (ASCII geçici kopya yükleme, `mmss`/`seconds` zamanlama, bağlantı testi ve model listeleme AI-03), `registry.py`.
+- `modules/lyrics_sync.py`: Arayüzsüz zamanlama doğrulama (sıra/süre/belirsizlik işaretleme), manuel kaydırma (`±0.1 / ±0.5 sn`, şu anki an, toplu kaydırma SOZ-06), canlı aktif satır bulma (SOZ-05) ve `.srt/.lrc/.vtt` dışa aktarma (SOZ-07).
+- `ui/` katmanı: `pages/lyrics_sync_page.py`, `pages/ai_settings_dialog.py`. Ana ekrandaki "Sözleri Saniyeye Oturtma" baloncuğu ve üst çubuktaki "⚙ Yapay Zeka Ayarları" penceresi aktif edildi.
+- `tests/test_lyrics_sync_phase3.py`: Söz ayrıştırma, doğrulama, manuel düzeltme, dışa aktarma ve UI testleri (18/18 regresyon testi geçti).
+
 ## Faz 2 — Altyazı (TAMAM, 2026-11-29, etiket: `faz-2-tamam`)
 
 - `formats/` katmanı: `srt.py`, `lrc.py`, `vtt.py` (10 ms hassasiyetli kayıpsız gidiş-dönüş ve ortak `SubtitleLine` modeli, ALT-01), `ass.py` (`SubtitleStyle` dinamik stil ve `.ass` üretimi, ALT-02).

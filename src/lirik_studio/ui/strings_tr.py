@@ -167,3 +167,56 @@ SUB_BTN_PREVIEW = "▶ 5 sn Hızlı Önizleme Üret ve İzle"
 SUB_BTN_BURN_SAVE = "Altyazıyı Videoya Kalıcı Göm ve Kaydet"
 SUB_DLG_BURN_SAVE_TITLE = "Altyazılı Videoyu Kaydet"
 
+# Sözleri Saniyeye Oturtma Sayfası (SOZ-01..08, AI-01..03)
+BTN_AI_SETTINGS = "⚙ Yapay Zeka Ayarları"
+AI_DLG_TITLE = "Yapay Zeka ve Model Ayarları"
+AI_LBL_PROVIDER = "Sağlayıcı:"
+AI_LBL_MODEL = "Aktif Model Adı:"
+AI_LBL_TIME_FMT = "Zamanlama Biçimi:"
+AI_BTN_TEST_CONN = "Bağlantıyı Test Et"
+AI_BTN_LIST_MODELS = "Kullanılabilir Modelleri Listele"
+AI_BTN_SAVE_CONFIG = "Ayarları Kaydet"
+AI_MSG_SAVED = "Yapay zeka ayarları config/app_config.json dosyasına kaydedildi."
+
+LYR_PAGE_TITLE = "Sözleri Saniyeye Oturtma (Yapay Zeka ve Manuel Düzenleme)"
+LYR_BTN_SELECT_TXT = "1. Söz Dosyası Seç (.txt)..."
+LYR_NO_TXT = "Henüz .txt söz dosyası seçilmedi."
+LYR_TXT_FILTER = "Metin Dosyaları (*.txt)"
+LYR_TXT_INFO = "Söz Dosyası: {name}  |  Söz Satırı: {lyrics}  |  Etiket Satırı: {tags}"
+LYR_BTN_SELECT_AUDIO = "2. Şarkı Dosyası Seç..."
+LYR_NO_AUDIO = "Henüz şarkı seçilmedi."
+LYR_CHK_SHOW_TAGS = "Köşeli parantezli etiket satırlarını ([Verse], [Chorus] vb.) tabloda göster"
+LYR_LBL_LANG_HINT = "Şarkı Dili İpucu:"
+LYR_LANG_OPTIONS = (
+    "Türkçe",
+    "Kürtçe (Kurmancî)",
+    "Kürtçe (Soranî)",
+    "Japonca",
+    "İngilizce",
+    "Diğer",
+)
+LYR_BTN_ALIGN_AI = "✨ Yapay Zeka (Gemini) ile Sözleri Zamanla"
+
+LYR_COL_NO = "#"
+LYR_COL_START = "Başlangıç (Dk:Sn / Sn)"
+LYR_COL_END = "Bitiş (Dk:Sn / Sn)"
+LYR_COL_TEXT = "Söz Satırı"
+LYR_COL_STATUS = "Durum / Uyarı"
+LYR_STATUS_OK = "Tamam"
+LYR_STATUS_TAG = "Etiket (Zamanlanmaz)"
+LYR_STATUS_UNCERTAIN = "Zamanı belirsiz"
+
+LYR_EDIT_GROUP_TITLE = "Seçili Söz Satırı Manuel Düzeltme Araçları (Satıra Tıklayınca O Saniyeden Çalar)"
+LYR_BTN_SHIFT_M05 = "−0.5 sn"
+LYR_BTN_SHIFT_M01 = "−0.1 sn"
+LYR_BTN_SHIFT_P01 = "+0.1 sn"
+LYR_BTN_SHIFT_P05 = "+0.5 sn"
+LYR_LBL_BULK_SHIFT = "Seçili Satırdan İtibaren Toplu Kaydır (sn):"
+LYR_BTN_BULK_APPLY = "Toplu Kaydır"
+LYR_BTN_APPLY_MANUAL_TIMES = "Kutudaki Zamanları Satıra Uygula"
+
+LYR_LBL_EXPORT_FMT = "Çıktı Biçimi:"
+LYR_BTN_EXPORT = "Zamanlı Sözleri Kaydet (.srt / .lrc / .vtt)"
+LYR_DLG_EXPORT_TITLE = "Zamanlanmış Sözleri Kaydet"
+
+
