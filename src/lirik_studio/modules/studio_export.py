@@ -12,6 +12,8 @@ Kurallar (02_MIMARI.md bölüm 6 ve kullanıcı kararları):
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -21,7 +23,7 @@ from lirik_studio.core.encoder_detection import get_video_encoder_args
 from lirik_studio.core.errors import ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
-from lirik_studio.core.paths import FONTS_DIR
+from lirik_studio.core.paths import FONTS_DIR, TEMP_DIR, ensure_runtime_dirs
 from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
 from lirik_studio.formats.srt import SubtitleLine
 from lirik_studio.modules.subtitles import load_subtitle_file
@@ -391,6 +393,206 @@ def _prepare_studio_ass_workdir(
     return True
 
 
+STUDIO_CACHE_DIR = TEMP_DIR / "studio_cache"
+MAX_STUDIO_CACHE_FILES = 4
+
+
+def clear_studio_render_cache() -> None:
+    """Oturum içi akıllı stüdyo önbelleğini temizler (uygulama kapanışında disk alanı tutmaz)."""
+    if STUDIO_CACHE_DIR.exists():
+        shutil.rmtree(STUDIO_CACHE_DIR, ignore_errors=True)
+
+
+def _prune_studio_cache() -> None:
+    if not STUDIO_CACHE_DIR.exists():
+        return
+    files = sorted(
+        (p for p in STUDIO_CACHE_DIR.glob("base_*.mp4") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for stale in files[MAX_STUDIO_CACHE_FILES:]:
+        try:
+            stale.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _file_sig(path_str: str) -> str:
+    if path_str.startswith(PRESET_PREFIX):
+        return path_str
+    p = Path(path_str)
+    if not p.exists():
+        return f"missing:{path_str}"
+    st = p.stat()
+    return f"{p.resolve().as_posix()}|{st.st_mtime_ns}|{st.st_size}"
+
+
+def compute_studio_base_signature(
+    project: StudioProject,
+    width: int,
+    height: int,
+    fps: int,
+    max_duration: float | None,
+    is_preview: bool,
+) -> str:
+    """Altyazı stili ve metni hariç görsel+geçiş+müzik temel katmanı için benzersiz önbellek imzası üretir."""
+    visual_items = []
+    for clip in project.tracks.visual:
+        asset = project.get_asset(clip.asset_id)
+        a_sig = _file_sig(asset.path) if asset else clip.asset_id
+        tr = clip.transition_out
+        visual_items.append(
+            {
+                "asset": a_sig,
+                "dur": round(float(clip.duration), 3),
+                "trim": round(float(clip.trim_in), 3),
+                "zoom": bool(clip.zoom),
+                "muted": bool(getattr(clip, "muted", True)),
+                "tr_type": tr.type if tr else "none",
+                "tr_dur": round(float(tr.duration), 3) if tr else 0.0,
+            }
+        )
+    audio_items = []
+    for ac in project.tracks.audio:
+        asset = project.get_asset(ac.asset_id)
+        audio_items.append(
+            {
+                "asset": _file_sig(asset.path) if asset else ac.asset_id,
+                "trim": round(float(ac.trim_in), 3),
+                "dur": round(float(ac.duration), 3) if ac.duration else None,
+                "vol": round(float(ac.volume), 3),
+            }
+        )
+    payload = {
+        "mode": "prev" if is_preview else "exp",
+        "w": int(width),
+        "h": int(height),
+        "fps": int(fps),
+        "bg": project.settings.background_color,
+        "max_d": round(float(max_duration), 3) if max_duration is not None else None,
+        "empty_target_dur": (
+            round(max(get_project_audio_duration(project), _get_project_subtitle_duration(project), 1.0), 3)
+            if not project.tracks.visual
+            else 0.0
+        ),
+        "visual": visual_items,
+        "audio": audio_items,
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def _studio_video_encoder_args(is_preview: bool) -> list[str]:
+    if is_preview:
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    try:
+        cfg = load_app_config()
+        prefer_nvenc = cfg.ffmpeg.prefer_nvenc
+        crf = cfg.ffmpeg.video_crf
+    except Exception:  # noqa: BLE001
+        prefer_nvenc = True
+        crf = 18
+    return get_video_encoder_args(prefer_nvenc=prefer_nvenc, crf=crf)
+
+
+def _render_studio_with_stage_cache(
+    project: StudioProject,
+    output_path: Path,
+    width: int,
+    height: int,
+    fps: int,
+    max_duration: float | None,
+    extra_fonts: list[Path] | None,
+    is_preview: bool,
+    progress_callback: ProgressCallback | None,
+    cancel_check: CancelCheck | None,
+) -> Path:
+    """Altyazı dışındaki görsel+geçiş+müzik temelini oturum içinde önbellekler.
+
+    Böylece yalnızca altyazı, font, renk veya konum değiştiğinde video/resim/müzik katmanı
+    baştan işlenmez; yalnızca önbellekteki temel video üzerine güncel altyazı hızlıca basılır.
+    """
+    ensure_runtime_dirs()
+    STUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    sig = compute_studio_base_signature(project, width, height, fps, max_duration, is_preview)
+    base_cache_path = STUDIO_CACHE_DIR / f"base_{sig}.mp4"
+
+    with tempfile.TemporaryDirectory(prefix="lirik_studio_stage_") as tmp:
+        work = Path(tmp)
+        has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
+
+        if not (base_cache_path.exists() and base_cache_path.stat().st_size > 0):
+            base_args, total_dur = build_studio_ffmpeg_args(
+                project=project,
+                width=width,
+                height=height,
+                fps=fps,
+                max_duration=max_duration,
+                has_ass_in_workdir=False,
+                is_preview=is_preview,
+            )
+
+            def _stage1_cb(pct: int) -> None:
+                if progress_callback is not None:
+                    scaled = int(round(pct * 0.78)) if has_ass else pct
+                    progress_callback(scaled)
+
+            run_ffmpeg_command(
+                args=base_args,
+                output_path=base_cache_path.resolve(),
+                total_duration=total_dur,
+                progress_callback=_stage1_cb,
+                cancel_check=cancel_check,
+                cwd=work,
+            )
+            _prune_studio_cache()
+        else:
+            total_dur = max(
+                project.total_visual_duration(),
+                get_project_audio_duration(project),
+                _get_project_subtitle_duration(project) if not project.tracks.visual else 0.0,
+                1.0,
+            )
+            if max_duration is not None:
+                total_dur = min(total_dur, max_duration)
+
+        if has_ass:
+            vid_enc = _studio_video_encoder_args(is_preview)
+            has_audio = False
+            try:
+                has_audio = bool(probe_media(base_cache_path).audio_codec)
+            except Exception:  # noqa: BLE001
+                has_audio = False
+            audio_args = ["-c:a", "copy"] if has_audio else ["-an"]
+
+            def _stage2_cb(pct: int) -> None:
+                if progress_callback is not None:
+                    progress_callback(min(100, 78 + int(round(pct * 0.22))))
+
+            run_ffmpeg_command(
+                args=[
+                    "-i", str(base_cache_path.resolve()),
+                    "-vf", "ass=sub.ass:fontsdir=fonts",
+                    *vid_enc,
+                    *audio_args,
+                    "-movflags", "+faststart",
+                ],
+                output_path=output_path.resolve(),
+                total_duration=total_dur,
+                progress_callback=_stage2_cb,
+                cancel_check=cancel_check,
+                cwd=work,
+            )
+        else:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(base_cache_path, output_path)
+            if progress_callback is not None:
+                progress_callback(100)
+
+    return output_path
+
+
 def export_studio_project(
     project: StudioProject,
     output_path: Path,
@@ -403,28 +605,18 @@ def export_studio_project(
     res = resolution_override or (project.settings.resolution[0], project.settings.resolution[1])
     width, height = int(res[0]), int(res[1])
     fps = int(project.settings.fps or 30)
-
-    with tempfile.TemporaryDirectory(prefix="lirik_studio_exp_") as tmp:
-        work = Path(tmp)
-        has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
-        args, total_dur = build_studio_ffmpeg_args(
-            project=project,
-            width=width,
-            height=height,
-            fps=fps,
-            max_duration=None,
-            has_ass_in_workdir=has_ass,
-            is_preview=False,
-        )
-        run_ffmpeg_command(
-            args=args,
-            output_path=output_path.resolve(),
-            total_duration=total_dur,
-            progress_callback=progress_callback,
-            cancel_check=cancel_check,
-            cwd=work,
-        )
-    return output_path
+    return _render_studio_with_stage_cache(
+        project=project,
+        output_path=output_path,
+        width=width,
+        height=height,
+        fps=fps,
+        max_duration=None,
+        extra_fonts=extra_fonts,
+        is_preview=False,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
+    )
 
 
 def render_studio_preview(
@@ -442,25 +634,15 @@ def render_studio_preview(
     """
     width, height = 640, 360
     fps = int(project.settings.fps or 30)
-
-    with tempfile.TemporaryDirectory(prefix="lirik_studio_prev_") as tmp:
-        work = Path(tmp)
-        has_ass = _prepare_studio_ass_workdir(work, project, width, height, extra_fonts)
-        args, total_dur = build_studio_ffmpeg_args(
-            project=project,
-            width=width,
-            height=height,
-            fps=fps,
-            max_duration=max_preview_seconds,
-            has_ass_in_workdir=has_ass,
-            is_preview=True,
-        )
-        run_ffmpeg_command(
-            args=args,
-            output_path=output_path.resolve(),
-            total_duration=total_dur,
-            progress_callback=progress_callback,
-            cancel_check=cancel_check,
-            cwd=work,
-        )
-    return output_path
+    return _render_studio_with_stage_cache(
+        project=project,
+        output_path=output_path,
+        width=width,
+        height=height,
+        fps=fps,
+        max_duration=max_preview_seconds,
+        extra_fonts=extra_fonts,
+        is_preview=True,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
+    )

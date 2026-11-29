@@ -8,7 +8,8 @@ from __future__ import annotations
 APP_TITLE = "Lirik Stüdyo"
 APP_SUBTITLE = "Yerel, Filigransız Lirik Video ve Medya Araçları"
 
-BTN_HOME = "← Ana Ekran"
+BTN_HOME = "🏠 Ana Ekran"
+BTN_BACK = "← Geri Dön"
 BTN_CANCEL = "İptal Et"
 BTN_SEND_TO_STUDIO = "Stüdyoya Gönder"
 BTN_PLAY = "▶ Oynat (Seçili Aralık)"
@@ -32,6 +33,7 @@ TIME_TOOLTIP_MMSS = "Dakika:Saniye.Salise (SS:DD:SN.s veya DD:SN.s olarak yazabi
 TIME_TOOLTIP_SEC = "Toplam Saniye (ondalıklı saniye olarak yazabilirsiniz)"
 
 BADGE_ACTIVE = "Aktif"
+BADGE_POPULAR = "⭐ En Popüler (Ana Stüdyo)"
 BADGE_SOON = "Yakında"
 
 # Ana ekran baloncukları (ANA-01)
@@ -273,7 +275,14 @@ STU_CONFIRM_LEAVE_EXPORT_MSG = (
     "Arka planda devam eden bir dışa aktarma işlemi var.\n"
     "Ana ekrana dönüp işlemi iptal etmek istiyor musunuz?"
 )
-STU_EXPORT_LOCKED_HINT = "🔒 Dışa aktarma sürerken düzenleme kilitlidir; değiştirmek için İptal Et'e basın."
+STU_EXPORT_LOCKED_HINT = (
+    "⏳ Şu anda dışa aktarma işlemi devam ediyor (%{pct} — {eta}). "
+    "Lütfen bitmesini bekleyin veya İptal Et'e basın."
+)
+STU_BUSY_WAIT_WARN = (
+    "Şu anda başka bir işlem ({job_name}) devam ediyor (%{pct}).\n"
+    "Lütfen bitmesini bekleyin veya İptal Et düğmesine basın."
+)
 STU_PROJ_FILTER = "Lirik Stüdyo Projesi (*.json)"
 
 STU_TAB_VISUAL = "1. 🖼 Görsel / Video Katmanı"
@@ -342,6 +351,8 @@ STU_TL_HINT_DRAG = (
 STU_TL_ZOOM_IN = "🔍+ Yakınlaştır"
 STU_TL_ZOOM_OUT = "🔍− Uzaklaştır"
 STU_TL_ZOOM_FIT = "↔ Sığdır"
+STU_TL_PAN_LEFT = "◀ Geri Kaydır"
+STU_TL_PAN_RIGHT = "İleri Kaydır ▶"
 STU_TL_TRACK_SUB = "💬 Altyazı"
 STU_TL_TRACK_VIS = "🎬 Görsel/Video"
 STU_TL_TRACK_AUD = "🎵 Müzik"
@@ -374,9 +385,16 @@ STU_DLG_EXPORT_TITLE = "Stüdyo Videosunu Bilgisayara İndir / Kaydet"
 # Mevcut / Kayıtlı Projeler Sayfası (PRJ-01, PRJ-02)
 PRJ_PAGE_TITLE = "Mevcut ve Son Kayıtlı Projeler"
 PRJ_BTN_NEW = "✨ Yeni Boş Proje Başlat"
-PRJ_BTN_OPEN_DISK = "📂 Bilgisayardan Proje Dosyası (.json) Aç..."
-PRJ_BTN_OPEN_SELECTED = "Seçili Projeyi Stüdyoda Aç"
-PRJ_BTN_REFRESH = "🔄 Listeyi Yenile"
+PRJ_BTN_OPEN_DISK = "📂 Bilgisayardan Aç (.json)..."
+PRJ_BTN_OPEN_SELECTED = "▶ Stüdyoda Aç"
+PRJ_BTN_OPEN_FOLDER = "📁 Klasörüne Git"
+PRJ_BTN_DELETE_SELECTED = "🗑 Seçiliyi Sil"
+PRJ_BTN_CLEAR_ALL = "🧹 Tüm Listeyi Temizle"
+PRJ_BTN_REFRESH = "🔄 Yenile"
+PRJ_CONFIRM_DELETE_TITLE = "Kayıtlı Projeyi Sil"
+PRJ_CONFIRM_DELETE_MSG = "'{name}' projesi listeden kaldırılsın mı?"
+PRJ_CONFIRM_CLEAR_TITLE = "Tüm Kayıtları Temizle"
+PRJ_CONFIRM_CLEAR_MSG = "Kayıtlı son projeler listesindeki tüm öğeler temizlensin mi? (Emin misiniz?)"
 PRJ_COL_NAME = "Proje Adı"
 PRJ_COL_PATH = "Dosya Yolu"
 PRJ_COL_DATE = "Son Güncelleme"

@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QFrame,
@@ -645,6 +646,23 @@ class _TimelineCanvas(QWidget):
             return
         super().keyPressEvent(event)
 
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+        """Zaman çizelgesinde fare tekerleğini doğrudan yatay kaydırmaya yönlendirir (Shift bilmeyenler için)."""
+        delta_x = event.angleDelta().x()
+        delta_y = event.angleDelta().y()
+        delta = delta_x if delta_x != 0 else delta_y
+        if delta != 0:
+            step = -int(delta / 2)
+            # Parent zincirinde StudioTimelineWidget varsa pan_horizontal kullan
+            parent_widget = self.parentWidget()
+            while parent_widget is not None:
+                if hasattr(parent_widget, "pan_horizontal"):
+                    parent_widget.pan_horizontal(step)
+                    event.accept()
+                    return
+                parent_widget = parent_widget.parentWidget()
+        super().wheelEvent(event)
+
 
 class StudioTimelineWidget(QWidget):
     """Yakınlaştırma araç çubuğu ve yatay kaydırılabilir 3 katmanlı görsel zaman çizelgesi."""
@@ -669,9 +687,21 @@ class StudioTimelineWidget(QWidget):
         hint_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
         toolbar.addWidget(hint_lbl, stretch=1)
 
+        self.btn_pan_left = QPushButton(S.STU_TL_PAN_LEFT, self)
+        self.btn_pan_right = QPushButton(S.STU_TL_PAN_RIGHT, self)
         self.btn_zoom_out = QPushButton(S.STU_TL_ZOOM_OUT, self)
         self.btn_zoom_in = QPushButton(S.STU_TL_ZOOM_IN, self)
         self.btn_zoom_fit = QPushButton(S.STU_TL_ZOOM_FIT, self)
+        for tb_btn in (
+            self.btn_pan_left,
+            self.btn_pan_right,
+            self.btn_zoom_out,
+            self.btn_zoom_in,
+            self.btn_zoom_fit,
+        ):
+            tb_btn.setStyleSheet("padding: 3px 8px; font-size: 11px;")
+        toolbar.addWidget(self.btn_pan_left)
+        toolbar.addWidget(self.btn_pan_right)
         toolbar.addWidget(self.btn_zoom_out)
         toolbar.addWidget(self.btn_zoom_in)
         toolbar.addWidget(self.btn_zoom_fit)
@@ -680,7 +710,35 @@ class StudioTimelineWidget(QWidget):
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setMinimumHeight(TOTAL_CANVAS_H + 6)
+        self.scroll.setMinimumHeight(TOTAL_CANVAS_H + 16)
+        self.scroll.setStyleSheet(
+            """
+            QScrollBar:horizontal {
+                background: #0f172a;
+                height: 16px;
+                margin: 0px 20px 0px 20px;
+                border: 1px solid #334155;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:horizontal {
+                background: #3b82f6;
+                min-width: 32px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:horizontal:hover {
+                background: #60a5fa;
+            }
+            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+                background: #1e293b;
+                border: 1px solid #475569;
+                width: 20px;
+                border-radius: 4px;
+            }
+            QScrollBar::add-line:horizontal:hover, QScrollBar::sub-line:horizontal:hover {
+                background: #334155;
+            }
+            """
+        )
 
         self.canvas = _TimelineCanvas(self)
         self.scroll.setWidget(self.canvas)
@@ -694,6 +752,8 @@ class StudioTimelineWidget(QWidget):
         self.canvas.seek_requested.connect(self.seek_requested.emit)
         self.canvas.delete_selected_requested.connect(self.delete_selected_requested.emit)
 
+        self.btn_pan_left.clicked.connect(lambda: self.pan_horizontal(-240))
+        self.btn_pan_right.clicked.connect(lambda: self.pan_horizontal(240))
         self.btn_zoom_in.clicked.connect(
             lambda: self.canvas.set_pixels_per_second(self.canvas.pixels_per_second() * 1.35)
         )
@@ -701,6 +761,11 @@ class StudioTimelineWidget(QWidget):
             lambda: self.canvas.set_pixels_per_second(self.canvas.pixels_per_second() / 1.35)
         )
         self.btn_zoom_fit.clicked.connect(self.fit_to_view)
+
+    def pan_horizontal(self, delta_px: int) -> None:
+        """Zaman çizelgesini düğmelerle sağa/sola kolayca kaydırır (kısayol bilmeyenler için)."""
+        hbar = self.scroll.horizontalScrollBar()
+        hbar.setValue(max(0, min(hbar.maximum(), hbar.value() + int(delta_px))))
 
     def sync_from_project(
         self,

@@ -53,8 +53,9 @@ class BubbleCard(QFrame):
         if spec.enabled:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        border_color = "#3b82f6" if spec.enabled else "#334155"
-        bg_color = "#1e293b" if spec.enabled else "#141a26"
+        is_featured = spec.module_key == "studio"
+        border_color = "#a855f7" if is_featured else ("#3b82f6" if spec.enabled else "#334155")
+        bg_color = "#1f1b38" if is_featured else ("#1e293b" if spec.enabled else "#141a26")
         self.setStyleSheet(
             f"""
             QFrame#BubbleCard {{
@@ -80,8 +81,12 @@ class BubbleCard(QFrame):
         )
         top_row.addWidget(title_lbl, stretch=1)
 
-        badge_text = S.BADGE_ACTIVE if spec.enabled else S.BADGE_SOON
-        badge_bg = "#1d4ed8" if spec.enabled else "#475569"
+        if is_featured:
+            badge_text = S.BADGE_POPULAR
+            badge_bg = "#d97706"
+        else:
+            badge_text = S.BADGE_ACTIVE if spec.enabled else S.BADGE_SOON
+            badge_bg = "#1d4ed8" if spec.enabled else "#475569"
         badge_lbl = QLabel(badge_text, self)
         badge_lbl.setStyleSheet(
             f"background-color: {badge_bg}; color: #ffffff; font-size: 11px; "
