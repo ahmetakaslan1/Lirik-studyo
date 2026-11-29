@@ -1,0 +1,344 @@
+"""Video Kesici / Kırpıcı arayüz sayfası (VID-01, VID-02, VID-03 ve VID-04).
+
+3 sekmeli yapıyla:
+1) Aralık Kes (hassas yeniden kodlama veya hızlı kopyalama),
+2) Belirli saniyede ikiye böl,
+3) Seçilen aralıkları at ve kalanları birleştir.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lirik_studio.core.app_state import AppState
+from lirik_studio.core.errors import UserFacingError
+from lirik_studio.core.ffmpeg_probe import probe_media
+from lirik_studio.core.job_runner import BackgroundJob
+from lirik_studio.core.paths import EXPORTS_DIR, ensure_runtime_dirs
+from lirik_studio.modules.video_cutter import (
+    cut_video_range,
+    remove_ranges_and_merge,
+    split_video_at,
+)
+from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
+
+
+class VideoCutterPage(QWidget):
+    """Video kesme, bölme ve aralık çıkarıp birleştirme sayfası."""
+
+    def __init__(self, app_state: AppState, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._app_state = app_state
+        self._input_path: Path | None = None
+        self._last_output_path: Path | None = None
+        self._active_job: BackgroundJob | None = None
+        self._remove_ranges: list[tuple[float, float]] = []
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 14, 24, 20)
+        root.setSpacing(10)
+
+        title_lbl = QLabel(S.VIDEO_PAGE_TITLE, self)
+        title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
+        root.addWidget(title_lbl)
+
+        file_row = QHBoxLayout()
+        self._btn_select = QPushButton(S.VIDEO_BTN_SELECT_FILE, self)
+        self._lbl_file_info = QLabel(S.VIDEO_NO_FILE, self)
+        self._lbl_file_info.setStyleSheet("color: #cbd5e1;")
+        file_row.addWidget(self._btn_select)
+        file_row.addWidget(self._lbl_file_info, stretch=1)
+        root.addLayout(file_row)
+
+        self._player = MediaPlayerWidget(show_video=True, parent=self)
+        root.addWidget(self._player)
+
+        self._tabs = QTabWidget(self)
+        self._tabs.addTab(self._build_range_tab(), S.VIDEO_TAB_RANGE)
+        self._tabs.addTab(self._build_split_tab(), S.VIDEO_TAB_SPLIT)
+        self._tabs.addTab(self._build_remove_tab(), S.VIDEO_TAB_REMOVE)
+        root.addWidget(self._tabs)
+
+        bottom_row = QHBoxLayout()
+        self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
+        self._btn_cancel.setEnabled(False)
+        self._btn_send_studio = QPushButton(S.BTN_SEND_TO_STUDIO, self)
+        self._btn_send_studio.setEnabled(False)
+        bottom_row.addWidget(self._btn_cancel)
+        bottom_row.addWidget(self._btn_send_studio)
+        bottom_row.addStretch(1)
+        root.addLayout(bottom_row)
+
+        self._progress = QProgressBar(self)
+        self._progress.setRange(0, 100)
+        self._progress.setValue(0)
+        root.addWidget(self._progress)
+
+        self._lbl_status = QLabel(S.STATUS_READY, self)
+        self._lbl_status.setStyleSheet("color: #94a3b8;")
+        root.addWidget(self._lbl_status)
+
+        self._btn_select.clicked.connect(self._on_select_file)
+        self._btn_cancel.clicked.connect(self._on_cancel_clicked)
+        self._btn_send_studio.clicked.connect(self._on_send_to_studio)
+
+    def _build_range_tab(self) -> QWidget:
+        tab = QWidget(self)
+        layout = QVBoxLayout(tab)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(S.AUDIO_LBL_START, tab))
+        self._spin_cut_start = QDoubleSpinBox(tab)
+        self._spin_cut_start.setRange(0.0, 36000.0)
+        self._spin_cut_start.setDecimals(2)
+        row.addWidget(self._spin_cut_start)
+        btn_s = QPushButton(S.BTN_SET_START_FROM_PLAYER, tab)
+        btn_s.clicked.connect(lambda: self._spin_cut_start.setValue(self._player.current_seconds()))
+        row.addWidget(btn_s)
+
+        row.addSpacing(14)
+        row.addWidget(QLabel(S.AUDIO_LBL_END, tab))
+        self._spin_cut_end = QDoubleSpinBox(tab)
+        self._spin_cut_end.setRange(0.0, 36000.0)
+        self._spin_cut_end.setDecimals(2)
+        row.addWidget(self._spin_cut_end)
+        btn_e = QPushButton(S.BTN_SET_END_FROM_PLAYER, tab)
+        btn_e.clicked.connect(lambda: self._spin_cut_end.setValue(self._player.current_seconds()))
+        row.addWidget(btn_e)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self._chk_range_fast = QCheckBox(S.VIDEO_CHK_FAST_COPY, tab)
+        layout.addWidget(self._chk_range_fast)
+        warn_lbl = QLabel(S.VIDEO_WARN_FAST_COPY, tab)
+        warn_lbl.setWordWrap(True)
+        warn_lbl.setStyleSheet("color: #fbbf24; font-size: 12px;")
+        layout.addWidget(warn_lbl)
+
+        self._btn_cut_range = QPushButton(S.VIDEO_BTN_CUT_RANGE, tab)
+        self._btn_cut_range.setEnabled(False)
+        self._btn_cut_range.clicked.connect(self._on_cut_range_clicked)
+        layout.addWidget(self._btn_cut_range)
+        return tab
+
+    def _build_split_tab(self) -> QWidget:
+        tab = QWidget(self)
+        layout = QVBoxLayout(tab)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(S.VIDEO_LBL_SPLIT_SEC, tab))
+        self._spin_split = QDoubleSpinBox(tab)
+        self._spin_split.setRange(0.0, 36000.0)
+        self._spin_split.setDecimals(2)
+        row.addWidget(self._spin_split)
+        btn_sp = QPushButton(S.BTN_SET_SPLIT_FROM_PLAYER, tab)
+        btn_sp.clicked.connect(lambda: self._spin_split.setValue(self._player.current_seconds()))
+        row.addWidget(btn_sp)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self._chk_split_fast = QCheckBox(S.VIDEO_CHK_FAST_COPY, tab)
+        layout.addWidget(self._chk_split_fast)
+
+        self._btn_split = QPushButton(S.VIDEO_BTN_SPLIT_SAVE, tab)
+        self._btn_split.setEnabled(False)
+        self._btn_split.clicked.connect(self._on_split_clicked)
+        layout.addWidget(self._btn_split)
+        return tab
+
+    def _build_remove_tab(self) -> QWidget:
+        tab = QWidget(self)
+        layout = QVBoxLayout(tab)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(S.VIDEO_LBL_REM_START, tab))
+        self._spin_rem_start = QDoubleSpinBox(tab)
+        self._spin_rem_start.setRange(0.0, 36000.0)
+        self._spin_rem_start.setDecimals(2)
+        row.addWidget(self._spin_rem_start)
+        btn_rs = QPushButton(S.BTN_SET_START_FROM_PLAYER, tab)
+        btn_rs.clicked.connect(lambda: self._spin_rem_start.setValue(self._player.current_seconds()))
+        row.addWidget(btn_rs)
+
+        row.addWidget(QLabel(S.VIDEO_LBL_REM_END, tab))
+        self._spin_rem_end = QDoubleSpinBox(tab)
+        self._spin_rem_end.setRange(0.0, 36000.0)
+        self._spin_rem_end.setDecimals(2)
+        row.addWidget(self._spin_rem_end)
+        btn_re = QPushButton(S.BTN_SET_END_FROM_PLAYER, tab)
+        btn_re.clicked.connect(lambda: self._spin_rem_end.setValue(self._player.current_seconds()))
+        row.addWidget(btn_re)
+
+        btn_add = QPushButton(S.VIDEO_BTN_ADD_REMOVE_RANGE, tab)
+        btn_add.clicked.connect(self._on_add_remove_range)
+        row.addWidget(btn_add)
+        layout.addLayout(row)
+
+        self._list_remove = QListWidget(tab)
+        self._list_remove.setMaximumHeight(90)
+        layout.addWidget(self._list_remove)
+
+        act_row = QHBoxLayout()
+        btn_del = QPushButton(S.VIDEO_BTN_DELETE_REMOVE_RANGE, tab)
+        btn_del.clicked.connect(self._on_delete_selected_range)
+        self._btn_remove_merge = QPushButton(S.VIDEO_BTN_REMOVE_AND_MERGE, tab)
+        self._btn_remove_merge.setEnabled(False)
+        self._btn_remove_merge.clicked.connect(self._on_remove_merge_clicked)
+        act_row.addWidget(btn_del)
+        act_row.addWidget(self._btn_remove_merge)
+        act_row.addStretch(1)
+        layout.addLayout(act_row)
+        return tab
+
+    def load_file(self, path: Path) -> None:
+        try:
+            info = probe_media(path)
+        except UserFacingError as exc:
+            QMessageBox.critical(self, S.DLG_ERROR_TITLE, exc.message_tr)
+            return
+
+        self._input_path = path
+        self._lbl_file_info.setText(
+            S.VIDEO_FILE_INFO.format(
+                name=path.name,
+                duration=info.duration,
+                width=info.width or 0,
+                height=info.height or 0,
+            )
+        )
+        max_d = max(0.1, info.duration)
+        for spin in (self._spin_cut_start, self._spin_cut_end, self._spin_split, self._spin_rem_start, self._spin_rem_end):
+            spin.setMaximum(max_d)
+        self._spin_cut_start.setValue(0.0)
+        self._spin_cut_end.setValue(round(info.duration, 2))
+        self._spin_split.setValue(round(info.duration / 2.0, 2))
+        self._remove_ranges.clear()
+        self._list_remove.clear()
+        self._player.load_media(path)
+        self._set_action_buttons_enabled(True)
+        self._lbl_status.setText(S.STATUS_READY)
+
+    def _on_select_file(self) -> None:
+        file_str, _ = QFileDialog.getOpenFileName(self, S.VIDEO_BTN_SELECT_FILE, "", S.VIDEO_FILE_FILTER)
+        if file_str:
+            self.load_file(Path(file_str))
+
+    def _on_add_remove_range(self) -> None:
+        s, e = self._spin_rem_start.value(), self._spin_rem_end.value()
+        if e <= s:
+            QMessageBox.warning(self, S.DLG_WARN_TITLE, "Bitiş saniyesi başlangıçtan büyük olmalıdır.")
+            return
+        self._remove_ranges.append((s, e))
+        self._list_remove.addItem(S.VIDEO_REMOVE_ITEM_FMT.format(start=s, end=e))
+
+    def _on_delete_selected_range(self) -> None:
+        row = self._list_remove.currentRow()
+        if 0 <= row < len(self._remove_ranges):
+            self._remove_ranges.pop(row)
+            self._list_remove.takeItem(row)
+
+    def _on_cut_range_clicked(self) -> None:
+        if self._input_path is None:
+            return
+        ensure_runtime_dirs()
+        save_str, _ = QFileDialog.getSaveFileName(
+            self, S.VIDEO_DLG_SAVE_TITLE, str(EXPORTS_DIR / f"{self._input_path.stem}_kesilen.mp4"), S.VIDEO_SAVE_FILTER
+        )
+        if not save_str:
+            return
+        src, out = self._input_path, Path(save_str)
+        s, e, fast = self._spin_cut_start.value(), self._spin_cut_end.value(), self._chk_range_fast.isChecked()
+        self._run_job(lambda p, c: cut_video_range(src, out, s, e, fast, p, c))
+
+    def _on_split_clicked(self) -> None:
+        if self._input_path is None:
+            return
+        ensure_runtime_dirs()
+        save_str, _ = QFileDialog.getSaveFileName(
+            self, S.VIDEO_DLG_SAVE_TITLE, str(EXPORTS_DIR / f"{self._input_path.stem}_bolum1.mp4"), S.VIDEO_SAVE_FILTER
+        )
+        if not save_str:
+            return
+        p1 = Path(save_str)
+        p2 = p1.with_name(f"{p1.stem.replace('_bolum1', '')}_bolum2{p1.suffix}")
+        src, sp, fast = self._input_path, self._spin_split.value(), self._chk_split_fast.isChecked()
+        self._run_job(lambda p, c: split_video_at(src, p1, p2, sp, fast, p, c))
+
+    def _on_remove_merge_clicked(self) -> None:
+        if self._input_path is None:
+            return
+        ensure_runtime_dirs()
+        save_str, _ = QFileDialog.getSaveFileName(
+            self, S.VIDEO_DLG_SAVE_TITLE, str(EXPORTS_DIR / f"{self._input_path.stem}_birlesik.mp4"), S.VIDEO_SAVE_FILTER
+        )
+        if not save_str:
+            return
+        src, out, ranges = self._input_path, Path(save_str), list(self._remove_ranges)
+        self._run_job(lambda p, c: remove_ranges_and_merge(src, out, ranges, p, c))
+
+    def _run_job(self, task_fn) -> None:
+        self._player.stop()
+        self._set_busy(True)
+        job = BackgroundJob(task_fn, self)
+        job.progress_changed.connect(self._progress.setValue)
+        job.completed.connect(self._on_job_completed)
+        job.failed.connect(self._on_job_failed)
+        job.cancelled.connect(self._on_job_cancelled)
+        self._active_job = job
+        job.start()
+
+    def _on_cancel_clicked(self) -> None:
+        if self._active_job is not None:
+            self._active_job.request_cancel()
+
+    def _on_job_completed(self, result: object) -> None:
+        self._set_busy(False)
+        if isinstance(result, tuple) and len(result) == 2:
+            p1, p2 = result
+            self._last_output_path = p1
+            self._btn_send_studio.setEnabled(True)
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=f"{p1.name}, {p2.name}"))
+        elif isinstance(result, Path):
+            self._last_output_path = result
+            self._btn_send_studio.setEnabled(True)
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result))
+
+    def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._set_busy(False)
+        self._lbl_status.setText(message_tr)
+        QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
+
+    def _on_job_cancelled(self) -> None:
+        self._set_busy(False)
+        self._progress.setValue(0)
+        self._lbl_status.setText(S.STATUS_CANCELLED)
+
+    def _on_send_to_studio(self) -> None:
+        if self._last_output_path is not None:
+            self._app_state.video_ready_for_studio.emit(self._last_output_path)
+            self._lbl_status.setText(S.STATUS_SENT_TO_STUDIO.format(name=self._last_output_path.name))
+
+    def _set_action_buttons_enabled(self, enabled: bool) -> None:
+        self._btn_cut_range.setEnabled(enabled)
+        self._btn_split.setEnabled(enabled)
+        self._btn_remove_merge.setEnabled(enabled)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._btn_select.setEnabled(not busy)
+        self._set_action_buttons_enabled(not busy and self._input_path is not None)
+        self._btn_cancel.setEnabled(busy)
+        if busy:
+            self._progress.setValue(0)
+            self._lbl_status.setText(S.STATUS_PROCESSING)

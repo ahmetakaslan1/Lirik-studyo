@@ -1,0 +1,168 @@
+"""Ana uygulama penceresi: üst gezinti çubuğunu ve sayfa yığınını (`QStackedWidget`) yönetir.
+
+Başlangıçta `config/app_config.json` ayarlarını ve FFmpeg varlığını kontrol eder;
+eksik varsa kullanıcıya sade Türkçe uyarı gösterir.
+"""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lirik_studio.core.app_config import AppConfig, load_app_config
+from lirik_studio.core.app_state import AppState
+from lirik_studio.core.errors import FFmpegMissingError, UserFacingError
+from lirik_studio.core.ffmpeg_probe import ensure_ffmpeg_binaries
+from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.home_screen import HomeScreen
+from lirik_studio.ui.pages.audio_cutter_page import AudioCutterPage
+from lirik_studio.ui.pages.video_cutter_page import VideoCutterPage
+
+
+class MainWindow(QMainWindow):
+    """Lirik Stüdyo ana penceresi."""
+
+    def __init__(self, check_ffmpeg_on_startup: bool = True) -> None:
+        super().__init__()
+        self.setWindowTitle(S.APP_TITLE)
+        self.resize(1040, 700)
+        self._apply_theme()
+
+        self.app_state = AppState(self)
+        self.app_config: AppConfig | None = None
+
+        central = QWidget(self)
+        self.setCentralWidget(central)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # Üst gezinti çubuğu
+        top_bar = QWidget(self)
+        top_bar.setStyleSheet("background-color: #0f172a; border-bottom: 1px solid #1e293b;")
+        top_layout = QHBoxLayout(top_bar)
+        top_layout.setContentsMargins(18, 10, 18, 10)
+
+        self.btn_home = QPushButton(S.BTN_HOME, self)
+        self.btn_home.setVisible(False)
+        self.btn_home.clicked.connect(self.show_home)
+        top_layout.addWidget(self.btn_home)
+
+        top_layout.addStretch(1)
+        self.lbl_model_badge = QLabel("", self)
+        self.lbl_model_badge.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        top_layout.addWidget(self.lbl_model_badge)
+        root_layout.addWidget(top_bar)
+
+        # Sayfa yığını
+        self.stack = QStackedWidget(self)
+        self.home_screen = HomeScreen(self)
+        self.audio_cutter_page = AudioCutterPage(self.app_state, self)
+        self.video_cutter_page = VideoCutterPage(self.app_state, self)
+
+        self.stack.addWidget(self.home_screen)
+        self.stack.addWidget(self.audio_cutter_page)
+        self.stack.addWidget(self.video_cutter_page)
+        root_layout.addWidget(self.stack, stretch=1)
+
+        self.home_screen.module_selected.connect(self.open_module)
+        self._load_config()
+
+        if check_ffmpeg_on_startup:
+            self.verify_ffmpeg()
+
+    def _load_config(self) -> None:
+        try:
+            self.app_config = load_app_config()
+            self.lbl_model_badge.setText(
+                S.STATUS_MODEL_BADGE.format(
+                    provider=self.app_config.ai.provider,
+                    model=self.app_config.ai.model,
+                )
+            )
+        except UserFacingError as exc:
+            self.lbl_model_badge.setText(exc.message_tr)
+
+    def verify_ffmpeg(self) -> bool:
+        """Sistemde FFmpeg ve ffprobe olup olmadığını kontrol eder; yoksa Türkçe uyarı gösterir."""
+        try:
+            ensure_ffmpeg_binaries()
+            return True
+        except FFmpegMissingError as exc:
+            QMessageBox.warning(self, S.DLG_WARN_TITLE, f"{S.MSG_FFMPEG_MISSING}\n\n{exc.message_tr}")
+            return False
+
+    def show_home(self) -> None:
+        self.stack.setCurrentWidget(self.home_screen)
+        self.btn_home.setVisible(False)
+
+    def open_module(self, module_key: str) -> None:
+        """Ana ekrandaki baloncuk anahtarına göre ilgili modül sayfasını açar."""
+        if module_key == "audio_cutter":
+            self.stack.setCurrentWidget(self.audio_cutter_page)
+            self.btn_home.setVisible(True)
+        elif module_key == "video_cutter":
+            self.stack.setCurrentWidget(self.video_cutter_page)
+            self.btn_home.setVisible(True)
+
+    def _apply_theme(self) -> None:
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget {
+                background-color: #0b1120;
+                color: #f1f5f9;
+                font-family: "Segoe UI", "Noto Sans", sans-serif;
+                font-size: 13px;
+            }
+            QLabel, QCheckBox {
+                background-color: transparent;
+            }
+            QPushButton {
+                background-color: #1e293b;
+                color: #f8fafc;
+                border: 1px solid #334155;
+                border-radius: 6px;
+                padding: 6px 12px;
+            }
+            QPushButton:hover:enabled {
+                background-color: #334155;
+            }
+            QPushButton:disabled {
+                background-color: #0f172a;
+                color: #475569;
+                border-color: #1e293b;
+            }
+            QDoubleSpinBox, QComboBox, QListWidget {
+                background-color: #1e293b;
+                border: 1px solid #334155;
+                border-radius: 5px;
+                padding: 4px 8px;
+                color: #f8fafc;
+            }
+            QGroupBox {
+                border: 1px solid #1e293b;
+                border-radius: 8px;
+                margin-top: 8px;
+                padding: 10px;
+            }
+            QProgressBar {
+                background-color: #1e293b;
+                border: 1px solid #334155;
+                border-radius: 6px;
+                text-align: center;
+                color: #f8fafc;
+                height: 20px;
+            }
+            QProgressBar::chunk {
+                background-color: #2563eb;
+                border-radius: 5px;
+            }
+            """
+        )

@@ -1,0 +1,103 @@
+"""Uygulamadaki tüm Türkçe arayüz metinlerini tek merkezde toplar.
+
+Kural (00_AI_KURALLARI.md bölüm 4): Arayüz dosyalarında doğrudan Türkçe metin
+sabiti yazılmaz; tüm başlıklar, düğmeler ve uyarılar buradan okunur.
+"""
+from __future__ import annotations
+
+APP_TITLE = "Lirik Stüdyo"
+APP_SUBTITLE = "Yerel, Filigransız Lirik Video ve Medya Araçları"
+
+BTN_HOME = "← Ana Ekran"
+BTN_CANCEL = "İptal Et"
+BTN_SEND_TO_STUDIO = "Stüdyoya Gönder"
+BTN_PLAY = "▶ Oynat"
+BTN_PAUSE = "⏸ Duraklat"
+BTN_STOP = "⏹ Durdur"
+BTN_SET_START_FROM_PLAYER = "Şu Anki Anı Başlangıç Yap"
+BTN_SET_END_FROM_PLAYER = "Şu Anki Anı Bitiş Yap"
+BTN_SET_SPLIT_FROM_PLAYER = "Şu Anki Anı Bölme Noktası Yap"
+
+BADGE_ACTIVE = "Aktif"
+BADGE_SOON = "Yakında"
+
+# Ana ekran baloncukları (ANA-01)
+BUBBLE_LYRICS_TITLE = "Sözleri Saniyeye Oturtma"
+BUBBLE_LYRICS_DESC = "Şarkı sözlerini (.txt) yapay zeka ile sese hizala ve altyazı üret (Faz 3)"
+
+BUBBLE_STUDIO_TITLE = "Çok Kanallı Stüdyo"
+BUBBLE_STUDIO_DESC = "Görsel, video, müzik ve altyazıyı geçişlerle birleştir (Faz 4)"
+
+BUBBLE_SUBTITLES_TITLE = "Hızlı Altyazı Gömme"
+BUBBLE_SUBTITLES_DESC = "Videoya özelleştirilebilir yazı tipi, kutu ve efektlerle altyazı göm (Faz 2)"
+
+BUBBLE_AUDIO_CUTTER_TITLE = "MP3 / Ses Kesici"
+BUBBLE_AUDIO_CUTTER_DESC = "Ses dosyasını dinleyerek istediğin saniyeler arasından kes ve kaydet"
+
+BUBBLE_VIDEO_CUTTER_TITLE = "Video Kesici / Kırpıcı"
+BUBBLE_VIDEO_CUTTER_DESC = "Videodan aralık kes, ikiye böl veya istemediğin kısımları atıp birleştir"
+
+BUBBLE_PROJECTS_TITLE = "Mevcut / Kayıtlı Projeler"
+BUBBLE_PROJECTS_DESC = "Kaydedilmiş stüdyo projelerini aç ve kaldığın yerden devam et (Faz 4)"
+
+# Durum ve hatalar
+STATUS_READY = "Hazır"
+STATUS_PROCESSING = "İşleniyor... Lütfen bekleyin."
+STATUS_CANCELLED = "İşlem iptal edildi."
+STATUS_COMPLETED = "İşlem tamamlandı: {path}"
+STATUS_SENT_TO_STUDIO = "Stüdyo listesine eklendi: {name} (Stüdyo Faz 4'te açılacak)"
+STATUS_MODEL_BADGE = "Yapay Zeka: {provider} / {model}"
+
+DLG_ERROR_TITLE = "Hata"
+DLG_INFO_TITLE = "Bilgi"
+DLG_WARN_TITLE = "Uyarı"
+MSG_FFMPEG_MISSING = (
+    "Bilgisayarda FFmpeg veya ffprobe bulunamadı.\n"
+    "Medya kesme ve dönüştürme işlemleri için FFmpeg kurulu olmalıdır."
+)
+
+# Ses Kesici Sayfası (SES-01)
+AUDIO_PAGE_TITLE = "MP3 / Ses Kesici"
+AUDIO_BTN_SELECT_FILE = "Ses Dosyası Seç..."
+AUDIO_NO_FILE = "Henüz ses dosyası seçilmedi."
+AUDIO_FILE_INFO = "Seçilen: {name}  |  Süre: {duration:.2f} sn  |  Kodek: {codec}"
+AUDIO_FILE_FILTER = "Ses Dosyaları (*.mp3 *.wav *.m4a *.flac)"
+AUDIO_SAVE_FILTER_MP3 = "MP3 Ses Dosyası (*.mp3)"
+AUDIO_SAVE_FILTER_WAV = "WAV Ses Dosyası (*.wav)"
+AUDIO_LBL_START = "Başlangıç (saniye):"
+AUDIO_LBL_END = "Bitiş (saniye):"
+AUDIO_LBL_FORMAT = "Çıktı Formatı:"
+AUDIO_BTN_CUT_SAVE = "Sesi Kes ve Kaydet"
+AUDIO_DLG_SAVE_TITLE = "Kesilen Sesi Kaydet"
+
+# Video Kesici Sayfası (VID-01, VID-02, VID-03)
+VIDEO_PAGE_TITLE = "Video Kesici / Kırpıcı"
+VIDEO_BTN_SELECT_FILE = "Video Dosyası Seç..."
+VIDEO_NO_FILE = "Henüz video dosyası seçilmedi."
+VIDEO_FILE_INFO = "Seçilen: {name}  |  Süre: {duration:.2f} sn  |  Çözünürlük: {width}x{height}"
+VIDEO_FILE_FILTER = "Video Dosyaları (*.mp4 *.mkv *.mov *.avi *.webm)"
+VIDEO_SAVE_FILTER = "MP4 Video Dosyası (*.mp4)"
+VIDEO_DLG_SAVE_TITLE = "Video Çıktısını Kaydet"
+
+VIDEO_TAB_RANGE = "1. Aralık Kes"
+VIDEO_TAB_SPLIT = "2. İkiye Böl"
+VIDEO_TAB_REMOVE = "3. Aralıkları At ve Birleştir"
+
+VIDEO_CHK_FAST_COPY = "Hızlı kes (yeniden kodlamadan kopyala)"
+VIDEO_WARN_FAST_COPY = (
+    "Not: Hızlı kesimde görüntü yeniden kodlanmaz; kesim noktası en yakın anahtar kareye "
+    "(keyframe) yuvarlanabilir. Saniyesi saniyesine tam kesim için kutuyu boş bırakın."
+)
+VIDEO_BTN_CUT_RANGE = "Aralığı Kes ve Kaydet"
+
+VIDEO_LBL_SPLIT_SEC = "Bölme Noktası (saniye):"
+VIDEO_BTN_SPLIT_SAVE = "Videoyu İkiye Böl ve Kaydet"
+VIDEO_SPLIT_DONE = "Video iki parçaya bölündü:\n1) {part1}\n2) {part2}"
+
+VIDEO_LBL_REM_START = "Atılacak Başlangıç (sn):"
+VIDEO_LBL_REM_END = "Atılacak Bitiş (sn):"
+VIDEO_BTN_ADD_REMOVE_RANGE = "Atılacak Aralığa Ekle"
+VIDEO_BTN_DELETE_REMOVE_RANGE = "Seçili Aralığı Listeden Çıkar"
+VIDEO_BTN_CLEAR_REMOVE_RANGES = "Listeyi Temizle"
+VIDEO_BTN_REMOVE_AND_MERGE = "Seçili Aralıkları At ve Kalanları Birleştir"
+VIDEO_REMOVE_ITEM_FMT = "Atılacak: {start:.2f} sn  →  {end:.2f} sn"

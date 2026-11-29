@@ -1,0 +1,248 @@
+"""MP3 / Ses Kesici arayüz sayfası (SES-01 ve SES-02 kısayol olayı).
+
+Ses dosyasını açar, `MediaPlayerWidget` ile çalar, başlangıç/bitiş saniyesini
+alarak `BackgroundJob` üzerinden arayüzü dondurmadan kesip kaydeder.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lirik_studio.core.app_state import AppState
+from lirik_studio.core.errors import UserFacingError
+from lirik_studio.core.ffmpeg_probe import probe_media
+from lirik_studio.core.job_runner import BackgroundJob
+from lirik_studio.core.paths import EXPORTS_DIR, ensure_runtime_dirs
+from lirik_studio.modules.audio_cutter import cut_audio
+from lirik_studio.ui import strings_tr as S
+from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
+
+
+class AudioCutterPage(QWidget):
+    """Ses kesme ve dışa aktarma ekranı."""
+
+    def __init__(self, app_state: AppState, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._app_state = app_state
+        self._input_path: Path | None = None
+        self._last_output_path: Path | None = None
+        self._active_job: BackgroundJob | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 16, 24, 24)
+        root.setSpacing(14)
+
+        title_lbl = QLabel(S.AUDIO_PAGE_TITLE, self)
+        title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
+        root.addWidget(title_lbl)
+
+        # Dosya seçim satırı
+        file_row = QHBoxLayout()
+        self._btn_select = QPushButton(S.AUDIO_BTN_SELECT_FILE, self)
+        self._lbl_file_info = QLabel(S.AUDIO_NO_FILE, self)
+        self._lbl_file_info.setStyleSheet("color: #cbd5e1;")
+        file_row.addWidget(self._btn_select)
+        file_row.addWidget(self._lbl_file_info, stretch=1)
+        root.addLayout(file_row)
+
+        # Medya oynatıcı
+        self._player = MediaPlayerWidget(show_video=False, parent=self)
+        root.addWidget(self._player)
+
+        # Kesim ayarları grubu
+        cut_group = QGroupBox(self)
+        cut_layout = QVBoxLayout(cut_group)
+
+        range_row = QHBoxLayout()
+        range_row.addWidget(QLabel(S.AUDIO_LBL_START, self))
+        self._spin_start = QDoubleSpinBox(self)
+        self._spin_start.setRange(0.0, 36000.0)
+        self._spin_start.setDecimals(2)
+        self._spin_start.setSingleStep(0.5)
+        range_row.addWidget(self._spin_start)
+
+        self._btn_set_start = QPushButton(S.BTN_SET_START_FROM_PLAYER, self)
+        range_row.addWidget(self._btn_set_start)
+
+        range_row.addSpacing(20)
+        range_row.addWidget(QLabel(S.AUDIO_LBL_END, self))
+        self._spin_end = QDoubleSpinBox(self)
+        self._spin_end.setRange(0.0, 36000.0)
+        self._spin_end.setDecimals(2)
+        self._spin_end.setSingleStep(0.5)
+        range_row.addWidget(self._spin_end)
+
+        self._btn_set_end = QPushButton(S.BTN_SET_END_FROM_PLAYER, self)
+        range_row.addWidget(self._btn_set_end)
+        range_row.addStretch(1)
+        cut_layout.addLayout(range_row)
+
+        fmt_row = QHBoxLayout()
+        fmt_row.addWidget(QLabel(S.AUDIO_LBL_FORMAT, self))
+        self._combo_format = QComboBox(self)
+        self._combo_format.addItems(["mp3", "wav"])
+        fmt_row.addWidget(self._combo_format)
+        fmt_row.addStretch(1)
+        cut_layout.addLayout(fmt_row)
+
+        root.addWidget(cut_group)
+
+        # İşlem düğmeleri ve ilerleme
+        action_row = QHBoxLayout()
+        self._btn_cut = QPushButton(S.AUDIO_BTN_CUT_SAVE, self)
+        self._btn_cut.setEnabled(False)
+        self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
+        self._btn_cancel.setEnabled(False)
+        self._btn_send_studio = QPushButton(S.BTN_SEND_TO_STUDIO, self)
+        self._btn_send_studio.setEnabled(False)
+
+        action_row.addWidget(self._btn_cut)
+        action_row.addWidget(self._btn_cancel)
+        action_row.addWidget(self._btn_send_studio)
+        action_row.addStretch(1)
+        root.addLayout(action_row)
+
+        self._progress = QProgressBar(self)
+        self._progress.setRange(0, 100)
+        self._progress.setValue(0)
+        root.addWidget(self._progress)
+
+        self._lbl_status = QLabel(S.STATUS_READY, self)
+        self._lbl_status.setStyleSheet("color: #94a3b8;")
+        root.addWidget(self._lbl_status)
+        root.addStretch(1)
+
+        self._btn_select.clicked.connect(self._on_select_file)
+        self._btn_set_start.clicked.connect(
+            lambda: self._spin_start.setValue(self._player.current_seconds())
+        )
+        self._btn_set_end.clicked.connect(
+            lambda: self._spin_end.setValue(self._player.current_seconds())
+        )
+        self._btn_cut.clicked.connect(self._on_cut_clicked)
+        self._btn_cancel.clicked.connect(self._on_cancel_clicked)
+        self._btn_send_studio.clicked.connect(self._on_send_to_studio)
+
+    def load_file(self, path: Path) -> None:
+        """Verilen ses dosyasını inceler ve arayüz alanlarını doldurur."""
+        try:
+            info = probe_media(path)
+        except UserFacingError as exc:
+            QMessageBox.critical(self, S.DLG_ERROR_TITLE, exc.message_tr)
+            return
+
+        self._input_path = path
+        self._lbl_file_info.setText(
+            S.AUDIO_FILE_INFO.format(
+                name=path.name,
+                duration=info.duration,
+                codec=info.audio_codec or "-",
+            )
+        )
+        self._spin_start.setMaximum(max(0.1, info.duration))
+        self._spin_end.setMaximum(max(0.1, info.duration))
+        self._spin_start.setValue(0.0)
+        self._spin_end.setValue(round(info.duration, 2))
+        self._player.load_media(path)
+        self._btn_cut.setEnabled(True)
+        self._lbl_status.setText(S.STATUS_READY)
+
+    def _on_select_file(self) -> None:
+        file_str, _ = QFileDialog.getOpenFileName(
+            self, S.AUDIO_BTN_SELECT_FILE, "", S.AUDIO_FILE_FILTER
+        )
+        if file_str:
+            self.load_file(Path(file_str))
+
+    def _on_cut_clicked(self) -> None:
+        if self._input_path is None:
+            return
+        ensure_runtime_dirs()
+        fmt = self._combo_format.currentText().lower()
+        default_name = f"{self._input_path.stem}_kesilen.{fmt}"
+        save_filter = S.AUDIO_SAVE_FILTER_MP3 if fmt == "mp3" else S.AUDIO_SAVE_FILTER_WAV
+        save_str, _ = QFileDialog.getSaveFileName(
+            self,
+            S.AUDIO_DLG_SAVE_TITLE,
+            str(EXPORTS_DIR / default_name),
+            save_filter,
+        )
+        if not save_str:
+            return
+        self.start_cut_job(Path(save_str), self._spin_start.value(), self._spin_end.value(), fmt)
+
+    def start_cut_job(self, output_path: Path, start_sec: float, end_sec: float, fmt: str) -> None:
+        """Kesim işlemini arka plan iş parçacığında (`BackgroundJob`) başlatır."""
+        if self._input_path is None:
+            return
+        src = self._input_path
+        self._player.stop()
+
+        def _task(progress_cb, cancel_cb):
+            return cut_audio(
+                input_path=src,
+                output_path=output_path,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                output_format=fmt,
+                progress_callback=progress_cb,
+                cancel_check=cancel_cb,
+            )
+
+        self._set_busy(True)
+        job = BackgroundJob(_task, self)
+        job.progress_changed.connect(self._progress.setValue)
+        job.completed.connect(self._on_job_completed)
+        job.failed.connect(self._on_job_failed)
+        job.cancelled.connect(self._on_job_cancelled)
+        self._active_job = job
+        job.start()
+
+    def _on_cancel_clicked(self) -> None:
+        if self._active_job is not None:
+            self._active_job.request_cancel()
+
+    def _on_job_completed(self, result_path: object) -> None:
+        self._set_busy(False)
+        if isinstance(result_path, Path):
+            self._last_output_path = result_path
+            self._btn_send_studio.setEnabled(True)
+            self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result_path))
+
+    def _on_job_failed(self, message_tr: str, _detail: str) -> None:
+        self._set_busy(False)
+        self._lbl_status.setText(message_tr)
+        QMessageBox.critical(self, S.DLG_ERROR_TITLE, message_tr)
+
+    def _on_job_cancelled(self) -> None:
+        self._set_busy(False)
+        self._progress.setValue(0)
+        self._lbl_status.setText(S.STATUS_CANCELLED)
+
+    def _on_send_to_studio(self) -> None:
+        if self._last_output_path is not None:
+            self._app_state.audio_ready_for_studio.emit(self._last_output_path)
+            self._lbl_status.setText(
+                S.STATUS_SENT_TO_STUDIO.format(name=self._last_output_path.name)
+            )
+
+    def _set_busy(self, busy: bool) -> None:
+        self._btn_select.setEnabled(not busy)
+        self._btn_cut.setEnabled(not busy and self._input_path is not None)
+        self._btn_cancel.setEnabled(busy)
+        if busy:
+            self._progress.setValue(0)
+            self._lbl_status.setText(S.STATUS_PROCESSING)
