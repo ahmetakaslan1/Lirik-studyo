@@ -1,5 +1,20 @@
 # Değişiklik Günlüğü
 
+## Faz 6 — Varsayılan Görünüm 2, tam sahne önizleme, video ses (Mute), tam ekran ve özelleştirilebilir kısayollar (Hazır — test ve onay bekliyor)
+
+- `formats/ass.py`, `modules/subtitles.py` ve `modules/studio_export.py`: Önizleme (`360p`), `720p`, `1080p` ve `4K` çıktılarda altyazı yazı boyutu, kutu ve kenar boşluklarının birebir aynı oranda çıkması için `compute_ass_play_res` (1080p sanal yükseklik ölçekleme) eklendi; ayrıca `scale_mode` (`fit`: arka plan rengiyle sığdır / `fill`: tam ekran kırparak kapla) desteği getirildi.
+- `ui/pages/studio_page.py` ve `ui/widgets/studio_timeline_widget.py`:
+  - Görünüm 2 (Clipchamp Görsel Zaman Çizelgesi) varsayılan açılış görünümü yapıldı ve tek/temiz eylem satırıyla pencere yüksekliği sığdırıldı.
+  - `✨ Geçişler` sekmesine **Geçiş Süresi (sn)** + hızlı `0.5s / 1s / 2s / 3s / 5s` seçicileri, soldan zaman çizelgesine **sürükle-bırak**, çizelge rozetlerinde canlı geçiş adı+süresi (`Sağa 2.0s` gibi) ve hover ipuçları eklendi.
+  - Sahneye dokunan her değişiklikte (geçiş, süre, arka plan rengi, çözünürlük, sığdır/kapla, müzik, altyazı, mute) `_mark_scene_dirty()` çalışır; eski videoyu çalmak yerine `▶ Oynat` her zaman güncel sahneyi baştan sona birleştirip oynatır.
+  - Çözünürlük seçimine göre `⬇ Videoyu Oluştur ve Kaydet (4K / 1080p / 720p MP4)` düğme etiketi canlı güncellenir ve zaman çizelgesi boşluğu seçili arka plan renginde çizilir.
+- `project/models.py` ve `modules/studio_export.py`: Video başına `muted: bool = True` (`🔇 / 🔊`) desteği eklendi; sesi açılan videoların sesi korunur ve müzikle `amix` üzerinden mikslenir.
+- Sol `📁 Medyam` paneline sürükle-bırak sıralama, `↑ Yukarı Taşı`, `↓ Aşağı Taşı`, `🔇/🔊 Sesi Aç/Kapat` düğmeleri ve zaman çizelgesinde `Delete` tuşuyla silme eklendi.
+- `ui/widgets/media_player_widget.py`: Sağ alta `⛶ Tam Ekran (F)` düğmesi, `F` tuşu, çift tıklama ve `Esc` ile tam ekran video izleme modu eklendi.
+- `core/app_config.py`, `config/app_config.json` ve `ui/pages/ai_settings_dialog.py`: Ayarlar penceresine **2. ⌨ Klavye Kısayolları** sekmesi, kısayol özelleştirme, kaydetme ve **"Emin misiniz? (Evet / Hayır)"** onaylı varsayılana sıfırlama (`Reset`) eklendi.
+- `ui/pages/subtitles_page.py`, `audio_cutter_page.py` ve `video_cutter_page.py`: Kalıcı altyazı gömme bitince oynatıcıda otomatik gösterim ve tüm sayfalarda "Kaydet vs Farklı Konuma Kopyala" düğme isimlendirmesi netleştirildi.
+- `tests/test_phase6_features.py`: Faz 6 özelliklerinin tamamı ve Faz 0–6 tam sistem regresyon testleri (29/29 test geçti).
+
 ## Faz 5 — Zaman çizelgesi, tam önizleme ve API anahtarı yönetimi (TAMAM, 2026-11-29, etiket: `faz-5-tamam`)
 
 - `ai/gemini_provider.py` ve `ui/pages/ai_settings_dialog.py`: Uygulama içinden göz (`👁 Göster / 🙈 Gizle`) düğmeli `GEMINI_API_KEY` girişi; anahtarı yalnızca yerel `.env` dosyasına yazar.

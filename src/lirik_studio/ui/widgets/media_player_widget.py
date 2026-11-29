@@ -6,15 +6,18 @@ başlangıç noktasından öncesi ve bitiş noktasından sonrası çalmaz.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -31,10 +34,36 @@ def format_mmss_ms(seconds: float) -> str:
     return f"{mins:02d}:{secs:04.1f}"
 
 
+class _InteractiveVideoWidget(QVideoWidget):
+    """Çift tıklama ve F / Esc tuşlarıyla tam ekran açıp kapatmayı destekleyen video yüzeyi."""
+
+    toggle_fullscreen_requested = Signal()
+    exit_fullscreen_requested = Signal()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.toggle_fullscreen_requested.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.exit_fullscreen_requested.emit()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_F:
+            self.toggle_fullscreen_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class MediaPlayerWidget(QWidget):
-    """Ses veya video oynatma, kaydırma çubuğu ve zaman göstergesi bileşeni."""
+    """Ses veya video oynatma, kaydırma çubuğu, tam ekran ve zaman göstergesi bileşeni."""
 
     position_seconds_changed = Signal(float)
+    fullscreen_changed = Signal(bool)
 
     def __init__(self, show_video: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -42,6 +71,8 @@ class MediaPlayerWidget(QWidget):
         self._bound_start_ms: int = 0
         self._bound_end_ms: int = 0
         self._slider_dragging: bool = False
+        self._is_fullscreen: bool = False
+        self._before_play_hook: Callable[[], bool] | None = None
 
         self._player = QMediaPlayer(self)
         self._audio_output = QAudioOutput(self)
@@ -49,16 +80,23 @@ class MediaPlayerWidget(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.setMinimumWidth(360)
 
-        self._video_widget: QVideoWidget | None = None
+        self._video_widget: _InteractiveVideoWidget | None = None
+        self._btn_fullscreen: QPushButton | None = None
         if show_video:
-            self._video_widget = QVideoWidget(self)
-            self._video_widget.setMinimumHeight(210)
+            self._video_widget = _InteractiveVideoWidget(self)
+            self._video_widget.setMinimumHeight(110)
+            self._video_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             self._video_widget.setStyleSheet("background-color: #11131a; border-radius: 6px;")
+            self._video_widget.toggle_fullscreen_requested.connect(self.toggle_fullscreen)
+            self._video_widget.exit_fullscreen_requested.connect(lambda: self.set_fullscreen(False))
             self._player.setVideoOutput(self._video_widget)
-            layout.addWidget(self._video_widget)
+            layout.addWidget(self._video_widget, stretch=1)
 
         controls = QHBoxLayout()
+        controls.setSpacing(6)
         self._btn_play = QPushButton(S.BTN_PLAY, self)
         self._btn_stop = QPushButton(S.BTN_STOP, self)
         self._btn_play.setEnabled(False)
@@ -66,6 +104,7 @@ class MediaPlayerWidget(QWidget):
 
         self._slider = QSlider(Qt.Orientation.Horizontal, self)
         self._slider.setRange(0, 0)
+        self._slider.setMinimumWidth(80)
         self._slider.setEnabled(False)
 
         self._lbl_time = QLabel("00:00.0 / 00:00.0", self)
@@ -74,6 +113,11 @@ class MediaPlayerWidget(QWidget):
         controls.addWidget(self._btn_stop)
         controls.addWidget(self._slider, stretch=1)
         controls.addWidget(self._lbl_time)
+        if show_video:
+            self._btn_fullscreen = QPushButton(S.BTN_FULLSCREEN, self)
+            self._btn_fullscreen.setToolTip(S.SC_LBL_FULLSCREEN)
+            self._btn_fullscreen.clicked.connect(self.toggle_fullscreen)
+            controls.addWidget(self._btn_fullscreen)
         layout.addLayout(controls)
 
         self._btn_play.clicked.connect(self.toggle_play_pause)
@@ -135,10 +179,39 @@ class MediaPlayerWidget(QWidget):
         self._update_time_label(target_ms)
         self.position_seconds_changed.emit(target_ms / 1000.0)
 
+    def set_before_play_hook(self, hook: Callable[[], bool] | None) -> None:
+        """Oynat düğmesine basıldığında önce sahne önizlemesi üretmek için kanca fonksiyonu tanımlar."""
+        self._before_play_hook = hook
+
+    def set_play_button_enabled(self, enabled: bool) -> None:
+        self._btn_play.setEnabled(enabled)
+
+    def is_fullscreen(self) -> bool:
+        return self._is_fullscreen
+
+    def set_fullscreen(self, enabled: bool) -> bool:
+        """Video yüzeyini tam ekran moduna alır veya tam ekrandan çıkarır."""
+        if self._video_widget is None:
+            return False
+        self._is_fullscreen = bool(enabled)
+        self._video_widget.setFullScreen(self._is_fullscreen)
+        if self._btn_fullscreen is not None:
+            self._btn_fullscreen.setText(
+                S.BTN_EXIT_FULLSCREEN if self._is_fullscreen else S.BTN_FULLSCREEN
+            )
+        self.fullscreen_changed.emit(self._is_fullscreen)
+        return self._is_fullscreen
+
+    def toggle_fullscreen(self) -> bool:
+        """Tam ekran durumunu tersine çevirir (`F` tuşu veya sağ alt tam ekran düğmesi)."""
+        return self.set_fullscreen(not self._is_fullscreen)
+
     def toggle_play_pause(self) -> None:
         if self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self._player.pause()
         else:
+            if self._before_play_hook is not None and self._before_play_hook():
+                return
             cur_ms = self._player.position()
             end_limit = self._bound_end_ms if self._bound_end_ms > 0 else self._duration_ms
             # Konum seçili başlangıçtan önceyse veya bitişe ulaştıysa başlangıçtan başlat

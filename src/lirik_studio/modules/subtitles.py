@@ -16,7 +16,7 @@ from lirik_studio.core.errors import ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
 from lirik_studio.core.ffmpeg_runner import CancelCheck, ProgressCallback, run_ffmpeg_command
 from lirik_studio.core.paths import FONTS_DIR
-from lirik_studio.formats.ass import SubtitleStyle, write_ass_file
+from lirik_studio.formats.ass import SubtitleStyle, compute_ass_play_res, write_ass_file
 from lirik_studio.formats.lrc import read_lrc_file, write_lrc_file
 from lirik_studio.formats.srt import SubtitleLine, read_srt_file, write_srt_file
 from lirik_studio.formats.vtt import read_vtt_file, write_vtt_file
@@ -92,7 +92,8 @@ def _prepare_temp_ass_workspace(
             shutil.copy2(extra, fonts_subdir / extra.name)
 
     ass_path = work_dir / "sub.ass"
-    write_ass_file(ass_path, lines, style, play_res_x=play_res_x, play_res_y=play_res_y)
+    ref_x, ref_y = compute_ass_play_res(play_res_x, play_res_y)
+    write_ass_file(ass_path, lines, style, play_res_x=ref_x, play_res_y=ref_y)
     return ass_path
 
 

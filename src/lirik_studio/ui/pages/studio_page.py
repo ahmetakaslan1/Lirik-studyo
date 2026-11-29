@@ -9,9 +9,9 @@ Ayrıca "Tam Videoyu Önizle (Baştan Sona)" ve "10 sn Hızlı Test" seçenekler
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
 
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QMimeData, Qt
+from PySide6.QtGui import QColor, QDrag, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -28,6 +29,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QTableWidget,
@@ -37,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lirik_studio.core.app_config import AppConfig, ShortcutsConfig, load_app_config
 from lirik_studio.core.app_state import AppState
 from lirik_studio.core.errors import UserFacingError
 from lirik_studio.core.ffmpeg_probe import probe_media
@@ -60,7 +64,10 @@ from lirik_studio.project.models import (
 from lirik_studio.project.storage import load_project, save_project
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.media_player_widget import MediaPlayerWidget
-from lirik_studio.ui.widgets.studio_timeline_widget import StudioTimelineWidget
+from lirik_studio.ui.widgets.studio_timeline_widget import (
+    TRANSITION_MIME,
+    StudioTimelineWidget,
+)
 from lirik_studio.ui.widgets.subtitle_style_widget import SubtitleStyleWidget
 from lirik_studio.ui.widgets.time_input_widget import DualTimeInputWidget, seconds_to_clock_text
 
@@ -85,6 +92,33 @@ TRANSITION_CHOICES_TR: tuple[tuple[str, str], ...] = (
 TRANSITION_CODE_TO_TR: dict[str, str] = {code: label for label, code in TRANSITION_CHOICES_TR}
 
 
+class _AdaptiveStackedWidget(QStackedWidget):
+    """Yalnızca aktif görünümün boyutunu temel alır; gizli sekme pencereyi taşırmaz."""
+
+    def sizeHint(self):  # noqa: N802
+        cur = self.currentWidget()
+        return cur.sizeHint() if cur is not None else super().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802
+        cur = self.currentWidget()
+        return cur.minimumSizeHint() if cur is not None else super().minimumSizeHint()
+
+
+class _DraggableTransitionListWidget(QListWidget):
+    """Sol paneldeki geçiş kartlarının zaman çizelgesine sürüklenip bırakılmasını sağlar."""
+
+    def startDrag(self, _supported_actions) -> None:  # noqa: N802
+        item = self.currentItem()
+        if item is None:
+            return
+        code = str(item.data(256) or "fade")
+        mime = QMimeData()
+        mime.setData(TRANSITION_MIME, code.encode("utf-8"))
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.exec(Qt.DropAction.CopyAction)
+
+
 class StudioPage(QWidget):
     """Çift görünümlü (1. Klasik Liste ⇄ 2. Görsel Zaman Çizelgesi) stüdyo sayfası."""
 
@@ -98,22 +132,33 @@ class StudioPage(QWidget):
         self._is_preview_job: bool = False
         self._last_preview_duration: float = 10.0
         self._last_exported_video: Path | None = None
+        self._scene_dirty: bool = True
+        self._syncing_selection: bool = False
+        self._shortcuts: dict[str, QShortcut] = {}
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 10, 20, 14)
-        root.setSpacing(8)
+        root.setContentsMargins(16, 6, 16, 8)
+        root.setSpacing(5)
 
-        # Başlık ve Görünüm Değiştirme Satırı
+        # Başlık, Proje Dosyası ve Görünüm Değiştirme Satırı
         header_row = QHBoxLayout()
         title_lbl = QLabel(S.STU_PAGE_TITLE, self)
-        title_lbl.setStyleSheet("font-size: 22px; font-weight: bold; color: #f8fafc;")
-        header_row.addWidget(title_lbl)
-        header_row.addStretch(1)
+        title_lbl.setMinimumWidth(120)
+        title_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        title_lbl.setStyleSheet("font-size: 18px; font-weight: bold; color: #f8fafc;")
+        header_row.addWidget(title_lbl, stretch=1)
 
-        self.btn_toggle_view_mode = QPushButton(S.STU_BTN_SWITCH_TO_TIMELINE, self)
+        self.btn_save_proj = QPushButton(S.STU_BTN_SAVE_PROJ, self)
+        self.btn_open_proj = QPushButton(S.STU_BTN_OPEN_PROJ, self)
+        self.btn_save_proj.clicked.connect(self._on_save_project_dialog)
+        self.btn_open_proj.clicked.connect(self._on_open_project_dialog)
+        header_row.addWidget(self.btn_save_proj)
+        header_row.addWidget(self.btn_open_proj)
+
+        self.btn_toggle_view_mode = QPushButton(S.STU_BTN_SWITCH_TO_CLASSIC, self)
         self.btn_toggle_view_mode.setStyleSheet(
             "background-color: #7c3aed; color: #ffffff; font-weight: bold; "
-            "font-size: 13px; padding: 8px 16px; border-radius: 8px;"
+            "font-size: 12px; padding: 6px 12px; border-radius: 8px;"
         )
         self.btn_toggle_view_mode.clicked.connect(self.toggle_view_mode)
         header_row.addWidget(self.btn_toggle_view_mode)
@@ -122,46 +167,52 @@ class StudioPage(QWidget):
         # Üst proje ayarları çubuğu
         root.addLayout(self._build_project_bar())
 
-        # Üst kısım: Sol panel (yalnızca Görünüm 2'de görünür) + Sağda Video Oynatıcı
+        # Üst kısım: Sol panel (Görünüm 2'de görünür) + Sağda Video Oynatıcı
         top_splitter = QSplitter(self)
+        top_splitter.setMinimumHeight(155)
+        top_splitter.setMaximumHeight(178)
         self._left_clipchamp_panel = self._build_clipchamp_left_panel()
-        self._left_clipchamp_panel.setVisible(False)
         top_splitter.addWidget(self._left_clipchamp_panel)
 
         self._player = MediaPlayerWidget(show_video=True, parent=self)
+        self._player.set_before_play_hook(self._on_player_before_play)
         top_splitter.addWidget(self._player)
         top_splitter.setStretchFactor(0, 0)
         top_splitter.setStretchFactor(1, 1)
         root.addWidget(top_splitter)
 
-        # Alt kısım: Görünüm 1 (Klasik 3 Sekmeli Liste) ve Görünüm 2 (Görsel Zaman Çizelgesi)
-        self.view_stack = QStackedWidget(self)
+        # Alt kısım: Görünüm 1 (Klasik 3 Sekmeli Liste) ve Görünüm 2 (Görsel Zaman Çizelgesi — Varsayılan)
+        self.view_stack = _AdaptiveStackedWidget(self)
         self._classic_tabs = QTabWidget(self)
         self._classic_tabs.addTab(self._build_visual_tab(), S.STU_TAB_VISUAL)
         self._classic_tabs.addTab(self._build_audio_tab(), S.STU_TAB_AUDIO)
         self._classic_tabs.addTab(self._build_subtitle_tab(), S.STU_TAB_SUBTITLE)
 
+        self._classic_scroll = QScrollArea(self)
+        self._classic_scroll.setWidgetResizable(True)
+        self._classic_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._classic_scroll.setWidget(self._classic_tabs)
+        self._classic_scroll.setMinimumSize(300, 170)
+
         self.timeline_widget = StudioTimelineWidget(self)
-        self.view_stack.addWidget(self._classic_tabs)
+        self.view_stack.addWidget(self._classic_scroll)
         self.view_stack.addWidget(self.timeline_widget)
         root.addWidget(self.view_stack, stretch=1)
 
-        # Alt önizleme (Tam Video + 10 sn), dışa aktarma/indirme ve ilerleme satırı
+        # Alt önizleme (Tam Sahne), dışa aktarma/indirme ve ilerleme satırı
         act_row = QHBoxLayout()
         self._btn_preview_full = QPushButton(S.STU_BTN_PREVIEW_FULL, self)
         self._btn_preview_full.setStyleSheet(
-            "background-color: #0284c7; color: #ffffff; font-weight: bold; padding: 8px 16px;"
+            "background-color: #0284c7; color: #ffffff; font-weight: bold; padding: 7px 16px;"
         )
-        self._btn_preview = QPushButton(S.STU_BTN_PREVIEW_10S, self)
         self._btn_export = QPushButton(S.STU_BTN_EXPORT_VIDEO, self)
         self._btn_export.setStyleSheet(
-            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 8px 18px;"
+            "background-color: #16a34a; color: #ffffff; font-weight: bold; padding: 7px 18px;"
         )
         self._btn_cancel = QPushButton(S.BTN_CANCEL, self)
         self._btn_cancel.setEnabled(False)
 
         act_row.addWidget(self._btn_preview_full)
-        act_row.addWidget(self._btn_preview)
         act_row.addWidget(self._btn_export)
         act_row.addWidget(self._btn_cancel)
         act_row.addStretch(1)
@@ -170,22 +221,26 @@ class StudioPage(QWidget):
         self._progress = QProgressBar(self)
         self._progress.setRange(0, 100)
         self._progress.setValue(0)
+        self._progress.setMaximumHeight(14)
         root.addWidget(self._progress)
 
         self._lbl_status = QLabel(S.STATUS_READY, self)
-        self._lbl_status.setStyleSheet("color: #94a3b8;")
+        self._lbl_status.setMinimumWidth(120)
+        self._lbl_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._lbl_status.setStyleSheet("color: #94a3b8; font-size: 12px;")
         root.addWidget(self._lbl_status)
 
         self._btn_preview_full.clicked.connect(self._on_full_preview_clicked)
-        self._btn_preview.clicked.connect(self._on_preview_clicked)
         self._btn_export.clicked.connect(self._on_export_clicked)
         self._btn_cancel.clicked.connect(self._on_cancel_clicked)
 
         # Zaman çizelgesi sinyalleri
         self.timeline_widget.clip_selected.connect(self._on_timeline_clip_selected)
         self.timeline_widget.transition_badge_clicked.connect(self._on_timeline_transition_badge_clicked)
+        self.timeline_widget.transition_dropped.connect(self._on_timeline_transition_dropped)
         self.timeline_widget.project_modified.connect(self._refresh_visual_table)
         self.timeline_widget.seek_requested.connect(self._player.seek_to_seconds)
+        self.timeline_widget.delete_selected_requested.connect(self._remove_selected_visual)
         self._player.position_seconds_changed.connect(self.timeline_widget.set_playhead)
 
         # Diğer modüllerden gelen "Stüdyoya Gönder" kısayol sinyallerini dinle (ANA-02)
@@ -193,6 +248,8 @@ class StudioPage(QWidget):
         self._app_state.video_ready_for_studio.connect(self.add_visual_from_shortcut)
         self._app_state.subtitle_ready_for_studio.connect(self.add_subtitle_from_shortcut)
 
+        self._init_shortcuts()
+        self.set_view_mode(1)  # Varsayılan: Görünüm 2 (Clipchamp Görsel Zaman Çizelgesi)
         self._refresh_all_views()
 
     def toggle_view_mode(self) -> None:
@@ -206,6 +263,15 @@ class StudioPage(QWidget):
         is_timeline = mode_index == 1
         self.view_stack.setCurrentIndex(1 if is_timeline else 0)
         self._left_clipchamp_panel.setVisible(is_timeline)
+        self._classic_scroll.setSizePolicy(
+            QSizePolicy.Policy.Ignored if is_timeline else QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Ignored if is_timeline else QSizePolicy.Policy.Expanding,
+        )
+        self.timeline_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding if is_timeline else QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Expanding if is_timeline else QSizePolicy.Policy.Ignored,
+        )
+        self.view_stack.updateGeometry()
         if is_timeline:
             self.btn_toggle_view_mode.setText(S.STU_BTN_SWITCH_TO_CLASSIC)
             self.timeline_widget.sync_from_project(
@@ -214,23 +280,86 @@ class StudioPage(QWidget):
         else:
             self.btn_toggle_view_mode.setText(S.STU_BTN_SWITCH_TO_TIMELINE)
 
+    def _init_shortcuts(self) -> None:
+        """Ayarlanabilir klavye kısayollarını oluşturur ve `app_config.json`'dan yükler."""
+        actions = {
+            "play_pause": self._player.toggle_play_pause,
+            "fullscreen": self._player.toggle_fullscreen,
+            "delete_item": self._remove_selected_visual,
+            "move_up": self._move_visual_up,
+            "move_down": self._move_visual_down,
+            "mute_clip": self.toggle_selected_visual_mute,
+            "save_project": self._on_save_project_dialog,
+            "preview_scene": self._on_full_preview_clicked,
+            "export_video": self._on_export_clicked,
+            "switch_view": self.toggle_view_mode,
+        }
+        for key_name, callback in actions.items():
+            sc = QShortcut(self)
+            sc.activated.connect(callback)
+            self._shortcuts[key_name] = sc
+        self.reload_shortcuts()
+
+    def reload_shortcuts(self, config: AppConfig | None = None) -> None:
+        """`config/app_config.json` içindeki güncel kısayol tuşlarını etkinleştirir."""
+        try:
+            cfg = config or load_app_config()
+            sc_cfg = cfg.shortcuts
+        except Exception:  # noqa: BLE001
+            sc_cfg = ShortcutsConfig()
+
+        for key_name, sc in self._shortcuts.items():
+            seq_str = getattr(sc_cfg, key_name, "")
+            sc.setKey(QKeySequence(seq_str))
+
+    def _mark_scene_dirty(self) -> None:
+        """Sahne bileşeni değiştiğinde önceki önbellek önizlemesini geçersiz kılar."""
+        self._scene_dirty = True
+        if self._active_job is None and self.project.tracks.visual:
+            self._lbl_status.setText(S.STU_STATUS_SCENE_DIRTY)
+
+    def _on_player_before_play(self) -> bool:
+        """Sahne değiştiyse Oynat düğmesine basıldığında otomatik olarak tüm sahnenin önizlemesini üretir."""
+        if self._scene_dirty and self.project.tracks.visual and self._active_job is None:
+            self._on_full_preview_clicked()
+            return True
+        return False
+
     def _build_clipchamp_left_panel(self) -> QTabWidget:
         panel = QTabWidget(self)
-        panel.setMinimumWidth(300)
-        panel.setMaximumWidth(360)
+        panel.setMinimumWidth(315)
+        panel.setMaximumWidth(385)
 
         # Sekme 1: Medyam
         media_tab = QWidget(panel)
         m_layout = QVBoxLayout(media_tab)
+        m_layout.setContentsMargins(8, 8, 8, 8)
+        m_layout.setSpacing(6)
         btn_import_all = QPushButton(S.STU_TL_BTN_IMPORT_ALL, media_tab)
         btn_import_all.setStyleSheet(
-            "background-color: #7c3aed; color: #ffffff; font-weight: bold; padding: 8px 12px;"
+            "background-color: #7c3aed; color: #ffffff; font-weight: bold; padding: 7px 10px;"
         )
         btn_import_all.clicked.connect(self._on_import_any_media_dialog)
         m_layout.addWidget(btn_import_all)
 
         self._tl_media_list = QListWidget(media_tab)
+        self._tl_media_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self._tl_media_list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self._tl_media_list.currentRowChanged.connect(self._on_tl_media_row_changed)
+        self._tl_media_list.model().rowsMoved.connect(self._on_tl_media_rows_moved)
         m_layout.addWidget(self._tl_media_list, stretch=1)
+
+        order_row = QHBoxLayout()
+        self.btn_tl_up = QPushButton(S.BTN_MOVE_UP, media_tab)
+        self.btn_tl_up.clicked.connect(self._move_visual_up)
+        self.btn_tl_down = QPushButton(S.BTN_MOVE_DOWN, media_tab)
+        self.btn_tl_down.clicked.connect(self._move_visual_down)
+        self.btn_tl_mute = QPushButton(S.STU_BTN_TOGGLE_MUTE, media_tab)
+        self.btn_tl_mute.clicked.connect(self.toggle_selected_visual_mute)
+        order_row.addWidget(self.btn_tl_up)
+        order_row.addWidget(self.btn_tl_down)
+        order_row.addWidget(self.btn_tl_mute)
+        m_layout.addLayout(order_row)
 
         m_btns = QHBoxLayout()
         btn_fit = QPushButton(S.STU_BTN_FIT_TO_AUDIO, media_tab)
@@ -242,17 +371,46 @@ class StudioPage(QWidget):
         m_layout.addLayout(m_btns)
         panel.addTab(media_tab, S.STU_TL_TAB_MEDIA)
 
-        # Sekme 2: Geçişler (Clipchamp tarzı Türkçe geçiş kartları)
+        # Sekme 2: Geçişler (Clipchamp tarzı Türkçe geçiş kartları + Süre ayarı + Sürükle-Bırak)
         tr_tab = QWidget(panel)
         t_layout = QVBoxLayout(tr_tab)
-        self._tl_transitions_list = QListWidget(tr_tab)
+        t_layout.setContentsMargins(8, 8, 8, 8)
+        t_layout.setSpacing(6)
+
+        hint_tr = QLabel(S.STU_TL_HINT_TRANS_DRAG, tr_tab)
+        hint_tr.setWordWrap(True)
+        hint_tr.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        t_layout.addWidget(hint_tr)
+
+        self._tl_transitions_list = _DraggableTransitionListWidget(tr_tab)
+        self._tl_transitions_list.setDragEnabled(True)
         for label_tr, code in TRANSITION_CHOICES_TR:
             item = QListWidgetItem(label_tr)
             item.setData(256, code)
+            item.setData(Qt.ItemDataRole.UserRole, code)
             self._tl_transitions_list.addItem(item)
         self._tl_transitions_list.setCurrentRow(0)
         self._tl_transitions_list.itemClicked.connect(self._on_tl_transition_card_clicked)
         t_layout.addWidget(self._tl_transitions_list, stretch=1)
+
+        dur_row = QHBoxLayout()
+        dur_row.addWidget(QLabel(S.STU_LBL_TRANS_DUR, tr_tab))
+        self._tl_trans_dur = QDoubleSpinBox(tr_tab)
+        self._tl_trans_dur.setRange(0.0, 10.0)
+        self._tl_trans_dur.setSingleStep(0.5)
+        self._tl_trans_dur.setDecimals(1)
+        self._tl_trans_dur.setValue(1.0)
+        self._tl_trans_dur.setSuffix(S.TIME_SUFFIX_SECONDS)
+        self._tl_trans_dur.valueChanged.connect(self._on_tl_trans_dur_changed)
+        dur_row.addWidget(self._tl_trans_dur)
+
+        for preset_sec in (0.5, 1.0, 2.0, 3.0, 5.0):
+            p_btn = QPushButton(f"{preset_sec:g}s", tr_tab)
+            p_btn.setMaximumWidth(36)
+            p_btn.setStyleSheet("padding: 3px 4px; font-size: 11px;")
+            p_btn.clicked.connect(lambda _c=False, v=preset_sec: self._tl_trans_dur.setValue(v))
+            dur_row.addWidget(p_btn)
+        t_layout.addLayout(dur_row)
 
         tr_btns = QHBoxLayout()
         btn_tr_one = QPushButton(S.STU_BTN_APPLY_CLIP, tr_tab)
@@ -269,28 +427,29 @@ class StudioPage(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel(S.STU_LBL_PROJECT_NAME, self))
         self.edit_proj_name = QLineEdit(S.STU_DEFAULT_PROJECT_NAME, self)
-        self.edit_proj_name.setMaximumWidth(200)
+        self.edit_proj_name.setMaximumWidth(150)
         self.edit_proj_name.textChanged.connect(self._on_proj_name_changed)
         row.addWidget(self.edit_proj_name)
 
-        row.addSpacing(10)
+        row.addSpacing(6)
         row.addWidget(QLabel(S.STU_LBL_RESOLUTION, self))
         self.combo_res = QComboBox(self)
         self.combo_res.addItems(["1080p", "720p", "4K"])
         self.combo_res.currentTextChanged.connect(self._on_resolution_changed)
         row.addWidget(self.combo_res)
 
+        row.addSpacing(6)
+        row.addWidget(QLabel(S.STU_LBL_SCALE_MODE, self))
+        self.combo_scale_mode = QComboBox(self)
+        self.combo_scale_mode.addItem(S.STU_SCALE_FIT, "fit")
+        self.combo_scale_mode.addItem(S.STU_SCALE_FILL, "fill")
+        self.combo_scale_mode.currentIndexChanged.connect(self._on_scale_mode_changed)
+        row.addWidget(self.combo_scale_mode)
+
         self.btn_bg_color = QPushButton(f"{S.STU_BTN_BG_COLOR} (#000000)", self)
         self.btn_bg_color.clicked.connect(self._on_pick_bg_color)
         row.addWidget(self.btn_bg_color)
-
         row.addStretch(1)
-        self.btn_save_proj = QPushButton(S.STU_BTN_SAVE_PROJ, self)
-        self.btn_open_proj = QPushButton(S.STU_BTN_OPEN_PROJ, self)
-        self.btn_save_proj.clicked.connect(self._on_save_project_dialog)
-        self.btn_open_proj.clicked.connect(self._on_open_project_dialog)
-        row.addWidget(self.btn_save_proj)
-        row.addWidget(self.btn_open_proj)
         return row
 
     def _build_visual_tab(self) -> QWidget:
@@ -302,29 +461,39 @@ class StudioPage(QWidget):
         btn_add.setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: bold;")
         btn_up = QPushButton(S.BTN_MOVE_UP, tab)
         btn_down = QPushButton(S.BTN_MOVE_DOWN, tab)
+        btn_mute = QPushButton(S.STU_BTN_TOGGLE_MUTE, tab)
         btn_del = QPushButton(S.BTN_REMOVE_SELECTED, tab)
         btn_fit = QPushButton(S.STU_BTN_FIT_TO_AUDIO, tab)
 
         top.addWidget(btn_add)
         top.addWidget(btn_up)
         top.addWidget(btn_down)
+        top.addWidget(btn_mute)
         top.addWidget(btn_del)
         top.addWidget(btn_fit)
         top.addStretch(1)
         layout.addLayout(top)
 
-        self.visual_table = QTableWidget(0, 6, tab)
+        self.visual_table = QTableWidget(0, 7, tab)
         self.visual_table.setHorizontalHeaderLabels(
-            [S.STU_COL_TYPE, S.STU_COL_NAME, S.STU_COL_DURATION, S.STU_COL_TRIM, S.STU_COL_ZOOM, S.STU_COL_TRANS]
+            [
+                S.STU_COL_TYPE,
+                S.STU_COL_NAME,
+                S.STU_COL_DURATION,
+                S.STU_COL_TRIM,
+                S.STU_COL_ZOOM,
+                S.STU_COL_AUDIO,
+                S.STU_COL_TRANS,
+            ]
         )
         self.visual_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.visual_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.visual_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.visual_table.setMinimumHeight(125)
+        self.visual_table.setMinimumHeight(115)
         vh = self.visual_table.horizontalHeader()
         vh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         vh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for col_i in (2, 3, 4, 5):
+        for col_i in (2, 3, 4, 5, 6):
             vh.setSectionResizeMode(col_i, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.visual_table)
 
@@ -345,6 +514,11 @@ class StudioPage(QWidget):
         edit_row1.addSpacing(10)
         self.chk_clip_zoom = QCheckBox(S.STU_CHK_CLIP_ZOOM, tab)
         edit_row1.addWidget(self.chk_clip_zoom)
+
+        edit_row1.addSpacing(10)
+        self.chk_clip_mute = QCheckBox(S.STU_CHK_CLIP_MUTE, tab)
+        self.chk_clip_mute.setChecked(True)
+        edit_row1.addWidget(self.chk_clip_mute)
         edit_row1.addStretch(1)
         layout.addLayout(edit_row1)
 
@@ -377,6 +551,7 @@ class StudioPage(QWidget):
         btn_add.clicked.connect(self._on_add_visuals_dialog)
         btn_up.clicked.connect(self._move_visual_up)
         btn_down.clicked.connect(self._move_visual_down)
+        btn_mute.clicked.connect(self.toggle_selected_visual_mute)
         btn_del.clicked.connect(self._remove_selected_visual)
         btn_fit.clicked.connect(self.fit_visual_durations_to_audio)
         self.visual_table.cellClicked.connect(self._on_visual_row_selected)
@@ -479,10 +654,78 @@ class StudioPage(QWidget):
         if vis_files:
             self.add_visual_files(vis_files)
 
-    def _on_timeline_clip_selected(self, row: int) -> None:
+    def _on_tl_media_rows_moved(
+        self, _parent, start: int, end: int, _dest, destination_row: int
+    ) -> None:
+        """Soldaki Medyam listesinden sürükle-bırak ile sıra değiştiğinde proje kliplerini günceller."""
+        if self._syncing_selection or start != end:
+            return
+        clips = self.project.tracks.visual
+        if not (0 <= start < len(clips)):
+            return
+        target = destination_row if destination_row <= start else destination_row - 1
+        target = max(0, min(len(clips) - 1, target))
+        if target == start:
+            return
+        clip = clips.pop(start)
+        clips.insert(target, clip)
+        self._mark_scene_dirty()
+        self._refresh_visual_table(select_row=target)
+
+    def _on_tl_trans_dur_changed(self, value: float) -> None:
+        if self._syncing_selection:
+            return
+        self.spin_trans_dur.setValue(value)
+        row = self._current_selected_visual_row()
+        clips = self.project.tracks.visual
+        if 0 <= row < len(clips):
+            clip = clips[row]
+            t_type = self._selected_transition_code()
+            clip.transition_out = (
+                TransitionSpec(type=t_type, duration=round(value, 2))
+                if t_type != "none" and value > 0
+                else None
+            )
+            self._mark_scene_dirty()
+            self._refresh_visual_table(select_row=row)
+
+    def _on_timeline_transition_dropped(self, clip_idx: int, code: str) -> None:
+        """Sol panelden zaman çizelgesi üzerine sürüklenen geçişi ilgili klip arasına anında uygular."""
+        clips = self.project.tracks.visual
+        if not (0 <= clip_idx < len(clips)):
+            return
+        self._on_timeline_clip_selected(clip_idx)
+        self._set_combo_transition_by_code(code)
+        dur = round(max(0.2, self._tl_trans_dur.value()), 2)
+        if code == "none":
+            clips[clip_idx].transition_out = None
+        else:
+            clips[clip_idx].transition_out = TransitionSpec(type=code, duration=dur)
+        self._mark_scene_dirty()
+        self._refresh_visual_table(select_row=clip_idx)
+
+    def _on_tl_media_row_changed(self, row: int) -> None:
+        if self._syncing_selection:
+            return
         if 0 <= row < self.visual_table.rowCount():
-            self.visual_table.selectRow(row)
-            self._on_visual_row_selected(row, 0)
+            self._syncing_selection = True
+            try:
+                self.visual_table.selectRow(row)
+                self._on_visual_row_selected(row, 0)
+            finally:
+                self._syncing_selection = False
+
+    def _on_timeline_clip_selected(self, row: int) -> None:
+        if self._syncing_selection:
+            return
+        if 0 <= row < self.visual_table.rowCount():
+            self._syncing_selection = True
+            try:
+                self.visual_table.selectRow(row)
+                self._tl_media_list.setCurrentRow(row)
+                self._on_visual_row_selected(row, 0)
+            finally:
+                self._syncing_selection = False
 
     def _on_timeline_transition_badge_clicked(self, row: int) -> None:
         self._on_timeline_clip_selected(row)
@@ -491,18 +734,31 @@ class StudioPage(QWidget):
     def _on_tl_transition_card_clicked(self, item: QListWidgetItem) -> None:
         code = str(item.data(256) or "fade")
         self._set_combo_transition_by_code(code)
+        if code != "none" and self._tl_trans_dur.value() <= 0:
+            self._tl_trans_dur.setValue(1.0)
+            self.spin_trans_dur.setValue(1.0)
+        else:
+            self.spin_trans_dur.setValue(self._tl_trans_dur.value())
         self._apply_clip_edits()
 
     def _on_tl_apply_transition_selected(self) -> None:
         cur = self._tl_transitions_list.currentItem()
         if cur is not None:
-            self._set_combo_transition_by_code(str(cur.data(256) or "fade"))
+            code = str(cur.data(256) or "fade")
+            self._set_combo_transition_by_code(code)
+            if code != "none" and self._tl_trans_dur.value() <= 0:
+                self._tl_trans_dur.setValue(1.0)
+        self.spin_trans_dur.setValue(self._tl_trans_dur.value())
         self._apply_clip_edits()
 
     def _on_tl_apply_transition_all(self) -> None:
         cur = self._tl_transitions_list.currentItem()
         if cur is not None:
-            self._set_combo_transition_by_code(str(cur.data(256) or "fade"))
+            code = str(cur.data(256) or "fade")
+            self._set_combo_transition_by_code(code)
+            if code != "none" and self._tl_trans_dur.value() <= 0:
+                self._tl_trans_dur.setValue(1.0)
+        self.spin_trans_dur.setValue(self._tl_trans_dur.value())
         self._apply_transition_to_all()
 
     def start_new_project(self) -> None:
@@ -530,7 +786,6 @@ class StudioPage(QWidget):
         return saved
 
     def add_visual_files(self, paths: list[Path]) -> None:
-        first_video: tuple[Path, float] | None = None
         for p in paths:
             if not p.exists():
                 continue
@@ -540,14 +795,11 @@ class StudioPage(QWidget):
                     info = probe_media(p)
                     if info.duration > 0:
                         dur = round(info.duration, 2)
-                        if first_video is None:
-                            first_video = (p, dur)
                 except UserFacingError:
                     pass
             self.project.add_visual_clip(p, duration=dur)
+        self._scene_dirty = True
         self._refresh_visual_table(select_row=max(0, len(self.project.tracks.visual) - 1))
-        if first_video is not None and self._player.current_seconds() == 0.0:
-            self._player.load_media(first_video[0], known_duration_sec=first_video[1])
 
     def add_visual_from_shortcut(self, path: Path) -> None:
         self.add_visual_files([path])
@@ -568,6 +820,7 @@ class StudioPage(QWidget):
         if not path.exists():
             return
         self.project.set_subtitle_track(path, offset=0.0, style=self.style_widget.current_style())
+        self._mark_scene_dirty()
         self._refresh_subtitle_view()
         self.timeline_widget.sync_from_project(
             self.project, self._music_total_duration, self.visual_table.currentRow()
@@ -597,6 +850,13 @@ class StudioPage(QWidget):
     def _on_resolution_changed(self, preset: str) -> None:
         w, h = RESOLUTION_PRESETS.get(preset, (1920, 1080))
         self.project.settings.resolution = [w, h]
+        self._btn_export.setText(S.STU_BTN_EXPORT_FMT.format(res=preset))
+        self._mark_scene_dirty()
+
+    def _on_scale_mode_changed(self) -> None:
+        mode = str(self.combo_scale_mode.currentData() or "fit")
+        self.project.settings.scale_mode = mode
+        self._mark_scene_dirty()
 
     def _on_pick_bg_color(self) -> None:
         col = QColorDialog.getColor(QColor(self.project.settings.background_color), self, S.STU_BTN_BG_COLOR)
@@ -604,32 +864,60 @@ class StudioPage(QWidget):
             hex_c = col.name().upper()
             self.project.settings.background_color = hex_c
             self.btn_bg_color.setText(f"{S.STU_BTN_BG_COLOR} ({hex_c})")
+            self._mark_scene_dirty()
+            self.timeline_widget.sync_from_project(
+                self.project, self._music_total_duration, self._current_selected_visual_row()
+            )
 
     def _on_add_visuals_dialog(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(self, S.STU_BTN_ADD_VISUALS, "", S.STU_VISUAL_FILTER)
         if files:
             self.add_visual_files([Path(f) for f in files])
 
-    def _move_visual_up(self) -> None:
+    def _current_selected_visual_row(self) -> int:
         row = self.visual_table.currentRow()
+        if row < 0:
+            row = self._tl_media_list.currentRow()
+        return row
+
+    def _move_visual_up(self) -> None:
+        row = self._current_selected_visual_row()
         clips = self.project.tracks.visual
         if row > 0:
             clips[row - 1], clips[row] = clips[row], clips[row - 1]
+            self._scene_dirty = True
             self._refresh_visual_table(select_row=row - 1)
 
     def _move_visual_down(self) -> None:
-        row = self.visual_table.currentRow()
+        row = self._current_selected_visual_row()
         clips = self.project.tracks.visual
         if 0 <= row < len(clips) - 1:
             clips[row + 1], clips[row] = clips[row], clips[row + 1]
+            self._scene_dirty = True
             self._refresh_visual_table(select_row=row + 1)
 
     def _remove_selected_visual(self) -> None:
-        row = self.visual_table.currentRow()
+        row = self._current_selected_visual_row()
         clips = self.project.tracks.visual
         if 0 <= row < len(clips):
             clips.pop(row)
+            self._scene_dirty = True
             self._refresh_visual_table(select_row=min(row, len(clips) - 1))
+
+    def toggle_selected_visual_mute(self) -> None:
+        """Seçili görsel/video klibin sesini açar veya kapatır (🔇 ⇄ 🔊)."""
+        row = self._current_selected_visual_row()
+        clips = self.project.tracks.visual
+        if not (0 <= row < len(clips)):
+            if clips:
+                row = 0
+            else:
+                return
+        clip = clips[row]
+        clip.muted = not getattr(clip, "muted", True)
+        self.chk_clip_mute.setChecked(clip.muted)
+        self._scene_dirty = True
+        self._refresh_visual_table(select_row=row)
 
     def _on_visual_row_selected(self, row: int, _col: int) -> None:
         clips = self.project.tracks.visual
@@ -639,16 +927,45 @@ class StudioPage(QWidget):
         self.spin_clip_dur.setValue(clip.duration)
         self.spin_clip_trim.setValue(clip.trim_in)
         self.chk_clip_zoom.setChecked(clip.zoom)
+        self.chk_clip_mute.setChecked(getattr(clip, "muted", True))
         if clip.transition_out:
             self._set_combo_transition_by_code(clip.transition_out.type)
             self.spin_trans_dur.setValue(clip.transition_out.duration)
+            if not self._syncing_selection:
+                self._syncing_selection = True
+                try:
+                    self._tl_trans_dur.setValue(clip.transition_out.duration)
+                    for i in range(self._tl_transitions_list.count()):
+                        it = self._tl_transitions_list.item(i)
+                        if it and it.data(256) == clip.transition_out.type:
+                            self._tl_transitions_list.setCurrentRow(i)
+                            break
+                finally:
+                    self._syncing_selection = False
         else:
             self._set_combo_transition_by_code("none")
             self.spin_trans_dur.setValue(0.0)
+            if not self._syncing_selection:
+                self._syncing_selection = True
+                try:
+                    self._tl_trans_dur.setValue(0.0)
+                    for i in range(self._tl_transitions_list.count()):
+                        it = self._tl_transitions_list.item(i)
+                        if it and it.data(256) == "none":
+                            self._tl_transitions_list.setCurrentRow(i)
+                            break
+                finally:
+                    self._syncing_selection = False
+        if not self._syncing_selection:
+            self._syncing_selection = True
+            try:
+                self._tl_media_list.setCurrentRow(row)
+            finally:
+                self._syncing_selection = False
         self.timeline_widget.sync_from_project(self.project, self._music_total_duration, row)
 
     def _apply_clip_edits(self) -> None:
-        row = self.visual_table.currentRow()
+        row = self._current_selected_visual_row()
         clips = self.project.tracks.visual
         if not (0 <= row < len(clips)):
             if clips:
@@ -659,6 +976,7 @@ class StudioPage(QWidget):
         clip.duration = round(max(0.5, self.spin_clip_dur.value()), 2)
         clip.trim_in = round(max(0.0, self.spin_clip_trim.value()), 2)
         clip.zoom = self.chk_clip_zoom.isChecked()
+        clip.muted = self.chk_clip_mute.isChecked()
         t_type = self._selected_transition_code()
         t_dur = round(self.spin_trans_dur.value(), 2)
         clip.transition_out = (
@@ -666,18 +984,24 @@ class StudioPage(QWidget):
             if t_type != "none" and t_dur > 0
             else None
         )
+        self._scene_dirty = True
         self._refresh_visual_table(select_row=row)
 
     def _apply_transition_to_all(self) -> None:
         t_type = self._selected_transition_code()
-        t_dur = round(self.spin_trans_dur.value(), 2)
+        t_dur = round(self._tl_trans_dur.value() if self.view_stack.currentIndex() == 1 else self.spin_trans_dur.value(), 2)
+        if t_type != "none" and t_dur <= 0:
+            t_dur = 1.0
+            self.spin_trans_dur.setValue(1.0)
+            self._tl_trans_dur.setValue(1.0)
         for clip in self.project.tracks.visual:
             clip.transition_out = (
                 TransitionSpec(type=t_type, duration=t_dur)
                 if t_type != "none" and t_dur > 0
                 else None
             )
-        self._refresh_visual_table(select_row=self.visual_table.currentRow())
+        self._mark_scene_dirty()
+        self._refresh_visual_table(select_row=self._current_selected_visual_row())
 
     def _on_select_music_dialog(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.STU_BTN_SELECT_MUSIC, "", S.AUDIO_FILE_FILTER)
@@ -687,6 +1011,7 @@ class StudioPage(QWidget):
     def _clear_music(self) -> None:
         self.project.tracks.audio.clear()
         self._music_total_duration = 0.0
+        self._mark_scene_dirty()
         self._refresh_audio_view()
         self._refresh_visual_table(select_row=self.visual_table.currentRow())
 
@@ -695,6 +1020,7 @@ class StudioPage(QWidget):
             ac = self.project.tracks.audio[0]
             ac.trim_in = round(self.spin_music_trim.value(), 2)
             ac.volume = round(self.spin_music_vol.value(), 2)
+            self._mark_scene_dirty()
 
     def _on_select_subtitle_dialog(self) -> None:
         file_str, _ = QFileDialog.getOpenFileName(self, S.STU_BTN_SELECT_SUB, "", S.SUB_FILE_FILTER)
@@ -703,6 +1029,7 @@ class StudioPage(QWidget):
 
     def _clear_subtitle(self) -> None:
         self.project.tracks.subtitle.clear()
+        self._mark_scene_dirty()
         self._refresh_subtitle_view()
         self.timeline_widget.sync_from_project(
             self.project, self._music_total_duration, self.visual_table.currentRow()
@@ -712,6 +1039,7 @@ class StudioPage(QWidget):
         self.project.subtitle_styles = [self.style_widget.current_style()]
         if self.project.tracks.subtitle:
             self.project.tracks.subtitle[0].offset = round(self.spin_sub_offset.value(), 2)
+        self._mark_scene_dirty()
 
     def _on_save_project_dialog(self) -> None:
         ensure_runtime_dirs()
@@ -737,15 +1065,16 @@ class StudioPage(QWidget):
                 QMessageBox.critical(self, S.DLG_ERROR_TITLE, exc.message_tr)
 
     def _on_full_preview_clicked(self) -> None:
-        """Videonun tamamını (2-3 dk baştan sona) düşük çözünürlükte hızlı üretip oynatır."""
+        """Sahnenin tamamını (tüm görseller, videolar, geçişler, müzik ve altyazı ile baştan sona) üretip oynatır."""
+        if not self.project.tracks.visual:
+            QMessageBox.information(
+                self, S.DLG_INFO_TITLE, "Önizleme için önce sahneye en az 1 görsel veya video ekleyin."
+            )
+            return
         preview_out = create_temp_file_path(suffix=".mp4", prefix="studio_full_prev_")
         self.start_preview_job(preview_out, max_seconds=None)
 
-    def _on_preview_clicked(self) -> None:
-        preview_out = create_temp_file_path(suffix=".mp4", prefix="studio_prev_")
-        self.start_preview_job(preview_out, max_seconds=10.0)
-
-    def start_preview_job(self, output_path: Path, max_seconds: float | None = 10.0) -> None:
+    def start_preview_job(self, output_path: Path, max_seconds: float | None = None) -> None:
         self._sync_subtitle_params()
         self._sync_audio_track_params()
         proj = self.project
@@ -799,6 +1128,7 @@ class StudioPage(QWidget):
     def _on_job_completed(self, result_path: object) -> None:
         self._set_busy(False)
         if isinstance(result_path, Path):
+            self._scene_dirty = False
             self._lbl_status.setText(S.STATUS_COMPLETED.format(path=result_path))
             if self._is_preview_job:
                 self._player.load_media(result_path, known_duration_sec=self._last_preview_duration)
@@ -826,7 +1156,11 @@ class StudioPage(QWidget):
         for preset, wh in RESOLUTION_PRESETS.items():
             if wh == res_tuple:
                 self.combo_res.setCurrentText(preset)
+                self._btn_export.setText(S.STU_BTN_EXPORT_FMT.format(res=preset))
                 break
+        scale_idx = self.combo_scale_mode.findData(getattr(self.project.settings, "scale_mode", "fit"))
+        if scale_idx >= 0:
+            self.combo_scale_mode.setCurrentIndex(scale_idx)
         self.btn_bg_color.setText(f"{S.STU_BTN_BG_COLOR} ({self.project.settings.background_color})")
         if self.project.subtitle_styles:
             self.style_widget.apply_style(self.project.subtitle_styles[0])
@@ -835,34 +1169,53 @@ class StudioPage(QWidget):
         self._refresh_visual_table()
 
     def _refresh_visual_table(self, select_row: int = -1) -> None:
+        self._mark_scene_dirty()
         self.visual_table.setRowCount(0)
-        self._tl_media_list.clear()
+        self._syncing_selection = True
+        try:
+            self._tl_media_list.clear()
 
-        for idx, clip in enumerate(self.project.tracks.visual, start=1):
-            asset = self.project.get_asset(clip.asset_id)
-            name = Path(asset.path).name if asset else clip.asset_id
-            a_type = "Video" if (asset and asset.type == "video") else "Görsel"
-            dur_txt = f"{seconds_to_clock_text(clip.duration)} ({clip.duration:.2f} sn)"
-            trim_txt = f"{clip.trim_in:.2f} sn"
-            zoom_txt = "Açık" if clip.zoom else "Kapalı"
-            if clip.transition_out and clip.transition_out.type != "none":
-                tr_label = TRANSITION_CODE_TO_TR.get(clip.transition_out.type, clip.transition_out.type)
-                tr_txt = f"{tr_label} ({clip.transition_out.duration:.1f} sn)"
-            else:
-                tr_txt = "Yok"
+            for idx, clip in enumerate(self.project.tracks.visual, start=1):
+                asset = self.project.get_asset(clip.asset_id)
+                name = Path(asset.path).name if asset else clip.asset_id
+                is_video = asset is not None and asset.type == "video"
+                a_type = "Video" if is_video else "Görsel"
+                dur_txt = f"{seconds_to_clock_text(clip.duration)} ({clip.duration:.2f} sn)"
+                trim_txt = f"{clip.trim_in:.2f} sn"
+                zoom_txt = "Açık" if clip.zoom else "Kapalı"
+                is_muted = getattr(clip, "muted", True)
+                if is_video:
+                    aud_txt = S.STU_AUDIO_MUTED if is_muted else S.STU_AUDIO_UNMUTED
+                    tl_badge = f"Video {'🔇' if is_muted else '🔊'}"
+                else:
+                    aud_txt = S.STU_AUDIO_IMAGE_NA
+                    tl_badge = "Görsel"
 
-            row = self.visual_table.rowCount()
-            self.visual_table.insertRow(row)
-            for col_i, val in enumerate((a_type, name, dur_txt, trim_txt, zoom_txt, tr_txt)):
-                self.visual_table.setItem(row, col_i, QTableWidgetItem(val))
+                if clip.transition_out and clip.transition_out.type != "none":
+                    tr_label = TRANSITION_CODE_TO_TR.get(clip.transition_out.type, clip.transition_out.type)
+                    tr_txt = f"{tr_label} ({clip.transition_out.duration:.1f} sn)"
+                else:
+                    tr_txt = "Yok"
 
-            self._tl_media_list.addItem(f"{idx}. [{a_type}] {name} — {seconds_to_clock_text(clip.duration)}")
+                row = self.visual_table.rowCount()
+                self.visual_table.insertRow(row)
+                for col_i, val in enumerate((a_type, name, dur_txt, trim_txt, zoom_txt, aud_txt, tr_txt)):
+                    self.visual_table.setItem(row, col_i, QTableWidgetItem(val))
+
+                self._tl_media_list.addItem(
+                    f"{idx}. [{tl_badge}] {name} — {seconds_to_clock_text(clip.duration)}"
+                )
+        finally:
+            self._syncing_selection = False
 
         if 0 <= select_row < self.visual_table.rowCount():
             self.visual_table.selectRow(select_row)
             self._on_visual_row_selected(select_row, 0)
         elif self.visual_table.rowCount() > 0 and self.visual_table.currentRow() < 0:
             self.visual_table.selectRow(0)
+            self._on_visual_row_selected(0, 0)
+
+        self._player.set_play_button_enabled(bool(self.project.tracks.visual))
 
         vis_dur = self.project.total_visual_duration()
         aud_dur = self._music_total_duration
@@ -919,7 +1272,6 @@ class StudioPage(QWidget):
 
     def _set_busy(self, busy: bool) -> None:
         self._btn_preview_full.setEnabled(not busy)
-        self._btn_preview.setEnabled(not busy)
         self._btn_export.setEnabled(not busy)
         self._btn_cancel.setEnabled(busy)
         if busy:

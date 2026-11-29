@@ -25,6 +25,7 @@ class ProjectSettings:
     resolution: list[int] = field(default_factory=lambda: [1920, 1080])
     fps: int = 30
     background_color: str = "#000000"
+    scale_mode: str = "fit"  # "fit" (sığdır ve boşluğu arka plan rengiyle doldur) | "fill" (tam ekran kapla)
 
 
 @dataclass
@@ -47,6 +48,7 @@ class VisualClip:
     duration: float = 5.0
     trim_in: float = 0.0
     zoom: bool = False
+    muted: bool = True
     transition_out: TransitionSpec | None = field(default_factory=lambda: TransitionSpec("fade", 1.0))
 
 
@@ -117,6 +119,7 @@ class StudioProject:
         duration: float = 5.0,
         trim_in: float = 0.0,
         zoom: bool = False,
+        muted: bool = True,
         transition_type: str = "fade",
         transition_duration: float = 1.0,
     ) -> VisualClip:
@@ -136,6 +139,7 @@ class StudioProject:
             duration=round(max(0.5, duration), 2),
             trim_in=round(max(0.0, trim_in), 2),
             zoom=bool(zoom and asset_type == "image"),
+            muted=bool(muted),
             transition_out=trans,
         )
         self.tracks.visual.append(clip)
@@ -227,6 +231,7 @@ class StudioProject:
             resolution=list(settings_raw.get("resolution", [1920, 1080])),
             fps=int(settings_raw.get("fps", 30)),
             background_color=str(settings_raw.get("background_color", "#000000")),
+            scale_mode=str(settings_raw.get("scale_mode", "fit")),
         )
         assets = [
             AssetItem(id=str(a["id"]), type=str(a["type"]), path=str(a["path"]))
@@ -248,6 +253,7 @@ class StudioProject:
                     duration=float(vc.get("duration", 5.0)),
                     trim_in=float(vc.get("trim_in", 0.0)),
                     zoom=bool(vc.get("zoom", False)),
+                    muted=bool(vc.get("muted", True)),
                     transition_out=tr,
                 )
             )

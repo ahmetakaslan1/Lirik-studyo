@@ -6,7 +6,7 @@ okunur; böylece kod değişmeden ayar değişikliği yapılabilir (AI-01).
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,10 +39,25 @@ class ExportConfig:
 
 
 @dataclass
+class ShortcutsConfig:
+    play_pause: str = "Space"
+    fullscreen: str = "F"
+    delete_item: str = "Delete"
+    move_up: str = "Ctrl+Left"
+    move_down: str = "Ctrl+Right"
+    mute_clip: str = "M"
+    save_project: str = "Ctrl+S"
+    preview_scene: str = "Ctrl+P"
+    export_video: str = "Ctrl+E"
+    switch_view: str = "Ctrl+G"
+
+
+@dataclass
 class AppConfig:
     ai: AIConfig
     ffmpeg: FFmpegConfig
     export: ExportConfig
+    shortcuts: ShortcutsConfig = field(default_factory=ShortcutsConfig)
 
 
 def _validate_config(config: AppConfig) -> None:
@@ -87,6 +102,8 @@ def load_app_config(config_path: Path | None = None) -> AppConfig:
     ai_raw = raw.get("ai") or {}
     ffmpeg_raw = raw.get("ffmpeg") or {}
     export_raw = raw.get("export") or {}
+    shortcuts_raw = raw.get("shortcuts") or {}
+    sc_def = ShortcutsConfig()
 
     config = AppConfig(
         ai=AIConfig(
@@ -103,6 +120,18 @@ def load_app_config(config_path: Path | None = None) -> AppConfig:
         ),
         export=ExportConfig(
             default_resolution=str(export_raw.get("default_resolution", "1080p")).strip(),
+        ),
+        shortcuts=ShortcutsConfig(
+            play_pause=str(shortcuts_raw.get("play_pause", sc_def.play_pause)).strip() or sc_def.play_pause,
+            fullscreen=str(shortcuts_raw.get("fullscreen", sc_def.fullscreen)).strip() or sc_def.fullscreen,
+            delete_item=str(shortcuts_raw.get("delete_item", sc_def.delete_item)).strip() or sc_def.delete_item,
+            move_up=str(shortcuts_raw.get("move_up", sc_def.move_up)).strip() or sc_def.move_up,
+            move_down=str(shortcuts_raw.get("move_down", sc_def.move_down)).strip() or sc_def.move_down,
+            mute_clip=str(shortcuts_raw.get("mute_clip", sc_def.mute_clip)).strip() or sc_def.mute_clip,
+            save_project=str(shortcuts_raw.get("save_project", sc_def.save_project)).strip() or sc_def.save_project,
+            preview_scene=str(shortcuts_raw.get("preview_scene", sc_def.preview_scene)).strip() or sc_def.preview_scene,
+            export_video=str(shortcuts_raw.get("export_video", sc_def.export_video)).strip() or sc_def.export_video,
+            switch_view=str(shortcuts_raw.get("switch_view", sc_def.switch_view)).strip() or sc_def.switch_view,
         ),
     )
     _validate_config(config)

@@ -102,12 +102,14 @@ def test_studio_dual_view_mode_and_timeline_interaction(tmp_path: Path) -> None:
     run_ffmpeg_command(args=["-f", "lavfi", "-i", "color=c=green:s=320x180", "-frames:v", "1"], output_path=img2)
 
     studio.add_visual_files([img1, img2])
-    assert studio.view_stack.currentIndex() == 0  # Varsayılan: Görünüm 1 (Klasik Liste)
+    assert studio.view_stack.currentIndex() == 1  # Varsayılan: Görünüm 2 (Clipchamp Görsel Zaman Çizelgesi)
+    assert not studio._left_clipchamp_panel.isHidden()
 
-    # Görünüm 2'ye (Clipchamp Görsel Zaman Çizelgesi) geçiş
+    # Görünüm 1'e (Klasik Liste) geçiş ve tekrar Görünüm 2'ye dönüş
+    studio.toggle_view_mode()
+    assert studio.view_stack.currentIndex() == 0
     studio.toggle_view_mode()
     assert studio.view_stack.currentIndex() == 1
-    assert not studio._left_clipchamp_panel.isHidden()
 
     # Zaman çizelgesindeki [+] geçiş rozetine tıklanınca sol panel Geçişler sekmesine (index 1) geçmeli
     studio._on_timeline_transition_badge_clicked(0)
@@ -118,7 +120,3 @@ def test_studio_dual_view_mode_and_timeline_interaction(tmp_path: Path) -> None:
     studio._on_tl_apply_transition_all()
     assert studio.project.tracks.visual[0].transition_out is not None
     assert studio.project.tracks.visual[0].transition_out.type == "dissolve"
-
-    # Tekrar Görünüm 1'e dönüş
-    studio.toggle_view_mode()
-    assert studio.view_stack.currentIndex() == 0
