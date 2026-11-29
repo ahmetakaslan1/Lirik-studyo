@@ -6,3 +6,4 @@
 - `config/app_config.json`, `ai/prompts/align_lyrics.md`.
 - Noto Sans, Noto Sans Arabic, Noto Sans JP fontları ve OFL lisansı (`assets/fonts/`).
 - `tools/check_env.py`, `tools/list_models.py`.
+- `.env` oluşturuldu (Git'e girmiyor). Git uyarıları (`00_AI_KURALLARI.md` bölüm 8) ve dinamik görünüm kuralları dökümanlara eklendi.
