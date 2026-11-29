@@ -31,7 +31,7 @@ class BubbleSpec:
 
 
 BUBBLE_SPECS: tuple[BubbleSpec, ...] = (
-    BubbleSpec("lyrics_sync", S.BUBBLE_LYRICS_TITLE, S.BUBBLE_LYRICS_DESC, False),
+    BubbleSpec("lyrics_sync", S.BUBBLE_LYRICS_TITLE, S.BUBBLE_LYRICS_DESC, True),
     BubbleSpec("studio", S.BUBBLE_STUDIO_TITLE, S.BUBBLE_STUDIO_DESC, False),
     BubbleSpec("subtitles", S.BUBBLE_SUBTITLES_TITLE, S.BUBBLE_SUBTITLES_DESC, True),
     BubbleSpec("audio_cutter", S.BUBBLE_AUDIO_CUTTER_TITLE, S.BUBBLE_AUDIO_CUTTER_DESC, True),
