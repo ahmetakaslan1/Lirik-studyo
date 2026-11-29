@@ -38,11 +38,12 @@ from PySide6.QtWidgets import (
 from lirik_studio.core.waveform_extractor import extract_audio_peaks
 from lirik_studio.formats.srt import SubtitleLine
 from lirik_studio.modules.subtitles import load_subtitle_file
-from lirik_studio.project.models import StudioProject
+from lirik_studio.project.models import PRESET_PREFIX, PROCEDURAL_PRESETS, StudioProject
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.widgets.time_input_widget import seconds_to_clock_text
 
 TRANSITION_MIME_TYPE = "application/x-lirik-transition"
+MEDIA_MIME_TYPE = "application/x-lirik-media"
 TRANSITION_SHORT_NAMES_TR: dict[str, str] = {
     "fade": "Yumuşak",
     "fadeblack": "Kararma",
@@ -78,6 +79,7 @@ class _TimelineCanvas(QWidget):
     clip_selected = Signal(int)
     transition_badge_clicked = Signal(int)
     transition_dropped = Signal(int, str)
+    media_dropped = Signal(int, str)
     project_modified = Signal()
     seek_requested = Signal(float)
     delete_selected_requested = Signal()
@@ -308,11 +310,22 @@ class _TimelineCanvas(QWidget):
         for idx, rect, _badge in clip_rects:
             clip = clips[idx]
             asset = self._project.get_asset(clip.asset_id)
-            name = Path(asset.path).name if asset else clip.asset_id
+            is_preset = asset is not None and (
+                asset.type == "preset" or asset.path.startswith(PRESET_PREFIX)
+            )
+            if is_preset and asset is not None:
+                name = PROCEDURAL_PRESETS.get(asset.path, {}).get("title", asset.path)
+            else:
+                name = Path(asset.path).name if asset else clip.asset_id
             is_selected = idx == self._selected_clip_idx
             is_video = asset is not None and asset.type == "video"
 
-            fill_col = QColor("#1e3a8a") if is_video else QColor("#0f766e")
+            if is_preset:
+                fill_col = QColor("#4c1d95")
+            elif is_video:
+                fill_col = QColor("#1e3a8a")
+            else:
+                fill_col = QColor("#0f766e")
             border_col = QColor("#a855f7") if is_selected else QColor("#38bdf8")
             border_w = 3.0 if is_selected else 1.4
 
@@ -341,7 +354,7 @@ class _TimelineCanvas(QWidget):
 
             painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
             painter.setPen(QColor("#f8fafc"))
-            tag_prefix = "🎬 " if is_video else "🖼 "
+            tag_prefix = "" if is_preset else ("🎬 " if is_video else "🖼 ")
             zoom_tag = " [Zoom]" if clip.zoom else ""
             painter.drawText(
                 rect.adjusted(text_left_offset, 5, -12, -22),
@@ -561,21 +574,35 @@ class _TimelineCanvas(QWidget):
                 return idx
         return 0 if clip_rects else -1
 
+    def _find_media_drop_insert_index(self, pos: QPointF) -> int:
+        """Soldaki Medyam havuzundan bırakılan öğenin zaman çizelgesinde ekleneceği konumu döndürür."""
+        clip_rects = self._clip_rects()
+        for idx, rect, _badge in clip_rects:
+            if pos.x() < rect.center().x():
+                return idx
+        return len(clip_rects)
+
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
+        mime = event.mimeData()
+        if mime.hasFormat(TRANSITION_MIME_TYPE):
             event.acceptProposedAction()
             self._drop_hover_idx = self._find_drop_clip_index(event.position())
             self.update()
+        elif mime.hasFormat(MEDIA_MIME_TYPE):
+            event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
-        if event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
+        mime = event.mimeData()
+        if mime.hasFormat(TRANSITION_MIME_TYPE):
             event.acceptProposedAction()
             new_idx = self._find_drop_clip_index(event.position())
             if new_idx != self._drop_hover_idx:
                 self._drop_hover_idx = new_idx
                 self.update()
+        elif mime.hasFormat(MEDIA_MIME_TYPE):
+            event.acceptProposedAction()
         else:
             event.ignore()
 
@@ -584,20 +611,32 @@ class _TimelineCanvas(QWidget):
         self.update()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
-        if not event.mimeData().hasFormat(TRANSITION_MIME_TYPE):
-            event.ignore()
+        mime = event.mimeData()
+        if mime.hasFormat(TRANSITION_MIME_TYPE):
+            raw = bytes(mime.data(TRANSITION_MIME_TYPE)).decode("utf-8", errors="ignore").strip()
+            target_idx = self._find_drop_clip_index(event.position())
+            self._drop_hover_idx = -1
+            self.update()
+            if target_idx >= 0 and raw:
+                self._selected_clip_idx = target_idx
+                self.clip_selected.emit(target_idx)
+                self.transition_dropped.emit(target_idx, raw)
+                event.acceptProposedAction()
+            else:
+                event.ignore()
             return
-        raw = bytes(event.mimeData().data(TRANSITION_MIME_TYPE)).decode("utf-8", errors="ignore").strip()
-        target_idx = self._find_drop_clip_index(event.position())
-        self._drop_hover_idx = -1
-        self.update()
-        if target_idx >= 0 and raw:
-            self._selected_clip_idx = target_idx
-            self.clip_selected.emit(target_idx)
-            self.transition_dropped.emit(target_idx, raw)
-            event.acceptProposedAction()
-        else:
-            event.ignore()
+        if mime.hasFormat(MEDIA_MIME_TYPE):
+            raw_key = bytes(mime.data(MEDIA_MIME_TYPE)).decode("utf-8", errors="ignore").strip()
+            insert_idx = self._find_media_drop_insert_index(event.position())
+            self._drop_hover_idx = -1
+            self.update()
+            if raw_key:
+                self.media_dropped.emit(insert_idx, raw_key)
+                event.acceptProposedAction()
+            else:
+                event.ignore()
+            return
+        event.ignore()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
@@ -613,6 +652,7 @@ class StudioTimelineWidget(QWidget):
     clip_selected = Signal(int)
     transition_badge_clicked = Signal(int)
     transition_dropped = Signal(int, str)
+    media_dropped = Signal(int, str)
     project_modified = Signal()
     seek_requested = Signal(float)
     delete_selected_requested = Signal()
@@ -649,6 +689,7 @@ class StudioTimelineWidget(QWidget):
         self.canvas.clip_selected.connect(self.clip_selected.emit)
         self.canvas.transition_badge_clicked.connect(self.transition_badge_clicked.emit)
         self.canvas.transition_dropped.connect(self.transition_dropped.emit)
+        self.canvas.media_dropped.connect(self.media_dropped.emit)
         self.canvas.project_modified.connect(self.project_modified.emit)
         self.canvas.seek_requested.connect(self.seek_requested.emit)
         self.canvas.delete_selected_requested.connect(self.delete_selected_requested.emit)

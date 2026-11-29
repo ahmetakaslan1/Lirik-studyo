@@ -47,86 +47,91 @@ class SubtitleStyleWidget(QGroupBox):
         self._custom_font_files: list[Path] = []
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
+        layout.setContentsMargins(8, 12, 8, 8)
 
-        # 1. Satır: Yazı tipi, Özel font ekle, Boyut, Konum, Kenar boşluğu
-        row1 = QHBoxLayout()
-        row1.addWidget(QLabel(S.SUB_LBL_FONT, self))
+        # 1. Satır: Yazı tipi + Özel font ekle
+        row1a = QHBoxLayout()
+        row1a.addWidget(QLabel(S.SUB_LBL_FONT, self))
         self.combo_font = QComboBox(self)
         self.combo_font.addItems(list_available_font_families())
-        row1.addWidget(self.combo_font)
-
+        row1a.addWidget(self.combo_font, stretch=1)
         self.btn_add_font = QPushButton(S.SUB_BTN_ADD_FONT, self)
-        row1.addWidget(self.btn_add_font)
+        row1a.addWidget(self.btn_add_font)
+        layout.addLayout(row1a)
 
-        row1.addSpacing(10)
-        row1.addWidget(QLabel(S.SUB_LBL_FONT_SIZE, self))
+        # 2. Satır: Boyut, Konum, Kenar boşluğu
+        row1b = QHBoxLayout()
+        row1b.addWidget(QLabel(S.SUB_LBL_FONT_SIZE, self))
         self.spin_font_size = QSpinBox(self)
         self.spin_font_size.setRange(14, 140)
         self.spin_font_size.setValue(48)
-        row1.addWidget(self.spin_font_size)
+        row1b.addWidget(self.spin_font_size)
 
-        row1.addSpacing(10)
-        row1.addWidget(QLabel(S.SUB_LBL_POSITION, self))
+        row1b.addWidget(QLabel(S.SUB_LBL_POSITION, self))
         self.combo_position = QComboBox(self)
         self.combo_position.addItem(S.SUB_POS_BOTTOM, "bottom")
         self.combo_position.addItem(S.SUB_POS_MIDDLE, "middle")
         self.combo_position.addItem(S.SUB_POS_TOP, "top")
-        row1.addWidget(self.combo_position)
+        row1b.addWidget(self.combo_position)
 
-        row1.addSpacing(10)
-        row1.addWidget(QLabel(S.SUB_LBL_MARGIN_V, self))
+        row1b.addWidget(QLabel(S.SUB_LBL_MARGIN_V, self))
         self.spin_margin_v = QSpinBox(self)
         self.spin_margin_v.setRange(10, 400)
         self.spin_margin_v.setValue(60)
-        row1.addWidget(self.spin_margin_v)
-        row1.addStretch(1)
-        layout.addLayout(row1)
+        row1b.addWidget(self.spin_margin_v)
+        row1b.addStretch(1)
+        layout.addLayout(row1b)
 
-        # 2. Satır: Yazı rengi, Çizgi rengi, Çizgi kalınlığı, Gölge
-        row2 = QHBoxLayout()
+        # 3. Satır: Yazı rengi, Çizgi rengi
+        row2a = QHBoxLayout()
         self.btn_primary_color = QPushButton(S.SUB_BTN_PRIMARY_COLOR, self)
-        row2.addWidget(self.btn_primary_color)
-
+        row2a.addWidget(self.btn_primary_color)
         self.btn_outline_color = QPushButton(S.SUB_BTN_OUTLINE_COLOR, self)
-        row2.addWidget(self.btn_outline_color)
+        row2a.addWidget(self.btn_outline_color)
+        row2a.addStretch(1)
+        layout.addLayout(row2a)
 
-        row2.addSpacing(10)
-        row2.addWidget(QLabel(S.SUB_LBL_OUTLINE_WIDTH, self))
+        # 4. Satır: Çizgi kalınlığı, Gölge
+        row2b = QHBoxLayout()
+        row2b.addWidget(QLabel(S.SUB_LBL_OUTLINE_WIDTH, self))
         self.spin_outline_width = QSpinBox(self)
         self.spin_outline_width.setRange(0, 12)
         self.spin_outline_width.setValue(2)
-        row2.addWidget(self.spin_outline_width)
+        row2b.addWidget(self.spin_outline_width)
 
-        row2.addSpacing(10)
-        row2.addWidget(QLabel(S.SUB_LBL_SHADOW, self))
+        row2b.addSpacing(8)
+        row2b.addWidget(QLabel(S.SUB_LBL_SHADOW, self))
         self.spin_shadow = QSpinBox(self)
         self.spin_shadow.setRange(0, 10)
         self.spin_shadow.setValue(0)
-        row2.addWidget(self.spin_shadow)
-        row2.addStretch(1)
-        layout.addLayout(row2)
+        row2b.addWidget(self.spin_shadow)
+        row2b.addStretch(1)
+        layout.addLayout(row2b)
 
-        # 3. Satır: Arka plan kutusu, Kutu rengi, Kutu saydamlığı
+        # 5. Satır: Arka plan kutusu, Kutu rengi, Saydamlık
         row3 = QHBoxLayout()
         self.chk_box = QCheckBox(S.SUB_CHK_BOX, self)
         row3.addWidget(self.chk_box)
 
         self.btn_box_color = QPushButton(S.SUB_BTN_BOX_COLOR, self)
         row3.addWidget(self.btn_box_color)
-
-        row3.addWidget(QLabel(S.SUB_LBL_BOX_OPACITY, self))
-        self.slider_box_opacity = QSlider(Qt.Orientation.Horizontal, self)
-        self.slider_box_opacity.setRange(0, 100)
-        self.slider_box_opacity.setValue(50)
-        self.slider_box_opacity.setMaximumWidth(120)
-        row3.addWidget(self.slider_box_opacity)
-        self.lbl_box_opacity_val = QLabel("50%", self)
-        row3.addWidget(self.lbl_box_opacity_val)
         row3.addStretch(1)
         layout.addLayout(row3)
 
-        # 4. Satır: Fade-in / Fade-out
+        row3b = QHBoxLayout()
+        row3b.addWidget(QLabel(S.SUB_LBL_BOX_OPACITY, self))
+        self.slider_box_opacity = QSlider(Qt.Orientation.Horizontal, self)
+        self.slider_box_opacity.setRange(0, 100)
+        self.slider_box_opacity.setValue(50)
+        self.slider_box_opacity.setMaximumWidth(140)
+        row3b.addWidget(self.slider_box_opacity)
+        self.lbl_box_opacity_val = QLabel("50%", self)
+        row3b.addWidget(self.lbl_box_opacity_val)
+        row3b.addStretch(1)
+        layout.addLayout(row3b)
+
+        # 6. Satır: Fade-in / Fade-out
         row4 = QHBoxLayout()
         row4.addWidget(QLabel(S.SUB_LBL_FADE_IN, self))
         self.spin_fade_in = QSpinBox(self)
@@ -135,7 +140,6 @@ class SubtitleStyleWidget(QGroupBox):
         self.spin_fade_in.setValue(200)
         row4.addWidget(self.spin_fade_in)
 
-        row4.addSpacing(14)
         row4.addWidget(QLabel(S.SUB_LBL_FADE_OUT, self))
         self.spin_fade_out = QSpinBox(self)
         self.spin_fade_out.setRange(0, 3000)

@@ -41,6 +41,8 @@ def load_project(file_path: Path) -> tuple[StudioProject, list[Path]]:
 
     missing_files: list[Path] = []
     for asset in project.assets:
+        if asset.type == "preset" or asset.path.startswith("preset://"):
+            continue
         asset_path = Path(asset.path)
         if not asset_path.exists():
             missing_files.append(asset_path)

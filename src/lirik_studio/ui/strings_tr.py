@@ -36,13 +36,13 @@ BADGE_SOON = "Yakında"
 
 # Ana ekran baloncukları (ANA-01)
 BUBBLE_LYRICS_TITLE = "Sözleri Saniyeye Oturtma"
-BUBBLE_LYRICS_DESC = "Şarkı sözlerini (.txt) yapay zeka ile sese hizala ve altyazı üret (Faz 3)"
+BUBBLE_LYRICS_DESC = "Şarkı sözlerini (.txt) yapay zeka ile sese hizala ve altyazı üret"
 
 BUBBLE_STUDIO_TITLE = "Çok Kanallı Stüdyo"
-BUBBLE_STUDIO_DESC = "Görsel, video, müzik ve altyazıyı geçişlerle birleştir (Faz 4)"
+BUBBLE_STUDIO_DESC = "Görsel, video, hareketli arka plan, müzik ve altyazıyı geçişlerle birleştir"
 
 BUBBLE_SUBTITLES_TITLE = "Hızlı Altyazı Gömme"
-BUBBLE_SUBTITLES_DESC = "Videoya özelleştirilebilir yazı tipi, kutu ve efektlerle altyazı göm (Faz 2)"
+BUBBLE_SUBTITLES_DESC = "Videoya özelleştirilebilir yazı tipi, kutu ve efektlerle altyazı göm"
 
 BUBBLE_AUDIO_CUTTER_TITLE = "MP3 / Ses Kırpıcı ve Birleştirici"
 BUBBLE_AUDIO_CUTTER_DESC = "Ses dosyasını dinleyerek kırp/kes veya birden fazla müziği istediğin sırayla birleştir"
@@ -51,7 +51,7 @@ BUBBLE_VIDEO_CUTTER_TITLE = "Video Kırpıcı ve Birleştirici"
 BUBBLE_VIDEO_CUTTER_DESC = "Videodan aralık kes, ikiye böl, aralık at veya birden fazla videoyu sırayla birleştir"
 
 BUBBLE_PROJECTS_TITLE = "Mevcut / Kayıtlı Projeler"
-BUBBLE_PROJECTS_DESC = "Kaydedilmiş stüdyo projelerini aç ve kaldığın yerden devam et (Faz 4)"
+BUBBLE_PROJECTS_DESC = "Kaydedilmiş stüdyo projelerini aç ve kaldığın yerden devam et"
 
 # Durum ve hatalar
 STATUS_READY = "Hazır"
@@ -263,6 +263,17 @@ STU_LBL_RESOLUTION = "Çıktı Çözünürlüğü:"
 STU_BTN_BG_COLOR = "Arka Plan Rengi Seç"
 STU_BTN_SAVE_PROJ = "💾 Projeyi Kaydet..."
 STU_BTN_OPEN_PROJ = "📂 Proje Aç..."
+STU_BTN_RESET_PROJ = "🔄 Projeyi Sıfırla"
+STU_CONFIRM_RESET_PROJ_TITLE = "Projeyi En Başa Sıfırla"
+STU_CONFIRM_RESET_PROJ_MSG = (
+    "Mevcut projedeki tüm medya havuzu, zaman çizelgesi, müzik ve altyazı "
+    "temizlenip en başa sıfırlansın mı?"
+)
+STU_CONFIRM_LEAVE_EXPORT_MSG = (
+    "Arka planda devam eden bir dışa aktarma işlemi var.\n"
+    "Ana ekrana dönüp işlemi iptal etmek istiyor musunuz?"
+)
+STU_EXPORT_LOCKED_HINT = "🔒 Dışa aktarma sürerken düzenleme kilitlidir; değiştirmek için İptal Et'e basın."
 STU_PROJ_FILTER = "Lirik Stüdyo Projesi (*.json)"
 
 STU_TAB_VISUAL = "1. 🖼 Görsel / Video Katmanı"
@@ -304,7 +315,22 @@ STU_VIEW_BADGE_TIMELINE = "Aktif Görünüm: 2. Görsel Zaman Çizelgesi (Sürü
 
 STU_TL_TAB_MEDIA = "📁 Medyam"
 STU_TL_TAB_TRANSITIONS = "✨ Geçişler"
-STU_TL_BTN_IMPORT_ALL = "➕ Medya Ekle (Görsel / Video / Müzik / Altyazı)..."
+STU_TL_TAB_SUBTITLES = "💬 Altyazı && Stil"
+STU_TL_BTN_IMPORT_ALL = "➕ Medya Ekle..."
+STU_TL_BTN_PRESET_BG = "✨ Hareketli Sahne ▾"
+STU_TL_CHK_THUMBS = "🖼 Ön İzleme"
+STU_TL_CHK_GRID = "⊞ Izgara / Grid"
+STU_TL_BTN_ADD_TO_TL = "➕ Sahneye Ekle"
+STU_TL_BTN_REMOVE_FROM_TL = "🗑 Çizelgeden Çıkar"
+STU_TL_FILTER_ALL = "Tümü"
+STU_TL_FILTER_IMAGES = "🖼 Görseller"
+STU_TL_FILTER_VIDEOS = "🎬 Videolar"
+STU_TL_FILTER_PRESETS = "✨ Hareketli Sahneler"
+STU_TL_FILTER_AUDIO_SUB = "🎵/💬 Müzik & Altyazı"
+STU_TL_SORT_NEWEST = "Son Eklenen"
+STU_TL_SORT_OLDEST = "Eski → Yeni"
+STU_TL_SORT_AZ = "A → Z"
+STU_TL_SORT_ZA = "Z → A"
 STU_TL_ALL_MEDIA_FILTER = (
     "Tüm Stüdyo Medyaları (*.jpg *.jpeg *.png *.bmp *.webp *.mp4 *.mkv *.mov *.avi *.webm "
     "*.mp3 *.wav *.m4a *.flac *.srt *.lrc *.vtt)"
