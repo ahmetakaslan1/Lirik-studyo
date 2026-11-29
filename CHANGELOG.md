@@ -1,5 +1,11 @@
 # Değişiklik Günlüğü
 
+## Faz 10 — Bağımsız Windows Kurulum Paketi (`LirikStudyo_Kurulum.exe`) & İlk Açılış Otomatik Kurulumu (TAMAM, 2026-11-30, etiket: `faz-10-kurulum`)
+
+- `core/paths.py`, `core/app_config.py`, `core/ffmpeg_probe.py` ve `ai/gemini_provider.py`: Hem kaynak kod (`.py`) hem donmuş `.exe` (`sys.frozen`) modunda çift yönlü çalışma desteği eklendi. Kurulu modda salt-okunur varlıklar (`assets/fonts`, varsayılan `app_config.json`, `align_lyrics.md` ve paket içi `bin/ffmpeg.exe` + `ffprobe.exe`) paketten okunur; yazılabilir `.env`, düzenlenmiş `app_config.json`, `workspace/` ve `logs/` otomatik olarak `%LOCALAPPDATA%\LirikStudyo\` altında oluşturulur (uygulama içinden API anahtarı girildiğinde `.env` sıfırdan yaratılır).
+- `installer/lirik_studyo.spec`, `installer/lirik_studyo.iss` ve `scripts/build_installer.ps1`: PyInstaller + Inno Setup 6 Türkçe sihirbazıyla tek tıkta **`installer/output/LirikStudyo_Kurulum.exe`** (214.7 MB — harici Python veya FFmpeg kurulumu gerektirmez) derleme hattı eklendi ve test edildi.
+- `tests/test_phase9_features.py`: Kurulu mod otomatik dosya oluşturma testiyle **45/45 test geçti** + derlenen `LirikStudyo.exe` temiz `LOCALAPPDATA` duman testinden geçti.
+
 ## Faz 9 — Altyazı Stili / Konteyner Kalıcılığı, Zaman Çizelgesi 1:1 xfade Uyumu, Pürüzsüz Oynatıcı Çubuğu ve Havuz Silme (TAMAM, 2026-11-30, etiket: `faz-9-tamam`)
 
 - `formats/ass.py` ve `ui/widgets/subtitle_style_widget.py`: Klasik varsayılanlar (`Noto Sans`, `54 pt`, `#FFFFFF`, `outline_width=0`, `bottom`, `margin_v=60`) ayarlandı; **"↺ Varsayılana Dön"** ("Evet / Hayır" onaylı) düğmesi eklendi. `QSpinBox` kutularında `keyboardTracking=False` ve `margin_v` aralığı `0..400` yapılarak `5 px` + Enter girişlerinin geri atlaması engellendi; `QColorDialog` `DontUseNativeDialog` + canlı renk rozetleriyle Windows'ta koyu renk seçiminin `#000000`'a dönme hatası çözüldü; kutu rengi seçilince `Yazı Arkası Dikdörtgen Kutusu (Konteyner)` otomatik etkinleşir.

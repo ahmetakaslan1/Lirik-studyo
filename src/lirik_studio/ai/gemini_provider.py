@@ -23,9 +23,14 @@ from lirik_studio.ai.usage_log import log_ai_usage
 from lirik_studio.core.app_config import AppConfig, load_app_config
 from lirik_studio.core.errors import ConfigError, UserFacingError, ValidationError
 from lirik_studio.core.ffmpeg_probe import probe_media
-from lirik_studio.core.paths import ENV_PATH, PROJECT_ROOT
+from lirik_studio.core.paths import BUNDLE_ROOT, ENV_PATH
 
-PROMPT_TEMPLATE_PATH = PROJECT_ROOT / "src" / "lirik_studio" / "ai" / "prompts" / "align_lyrics.md"
+_PROMPT_LOCAL = Path(__file__).resolve().parent / "prompts" / "align_lyrics.md"
+PROMPT_TEMPLATE_PATH = (
+    _PROMPT_LOCAL
+    if _PROMPT_LOCAL.exists()
+    else BUNDLE_ROOT / "src" / "lirik_studio" / "ai" / "prompts" / "align_lyrics.md"
+)
 
 TIME_FORMAT_DESCRIPTIONS = {
     "seconds": "saniye cinsinden ondalık sayı olarak (ör. 12.40)",
@@ -87,6 +92,7 @@ def read_api_key_optional(env_path: Path | None = None) -> str:
 def save_api_key_to_env(api_key: str, env_path: Path | None = None) -> None:
     """API anahtarını yalnızca yerel `.env` dosyasına yazar (Git'e veya loga girmez)."""
     target = env_path or ENV_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
     cleaned_key = api_key.strip()
     existing_lines: list[str] = []
     if target.exists():

@@ -9,10 +9,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from lirik_studio.core.errors import FFmpegExecutionError, FFmpegMissingError
+from lirik_studio.core.paths import BUNDLED_BIN_DIR
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -28,11 +30,16 @@ class MediaInfo:
 
 
 def _find_binary(name: str) -> str | None:
-    """Aracı önce PATH içinde, bulamazsa Winget bağlantı klasöründe arar.
-
-    Neden: Windows'ta yeni kurulan FFmpeg, açık olan terminal yenilenene kadar
-    PATH'te görünmeyebilir; Winget Links kontrolü gereksiz hata alınmasını önler.
-    """
+    """Aracı sırasıyla paket içi `bin/`, PATH ve Winget bağlantı klasöründe arar."""
+    exe_dir = Path(sys.executable).resolve().parent
+    bundled_candidates = (
+        BUNDLED_BIN_DIR / f"{name}.exe",
+        exe_dir / "bin" / f"{name}.exe",
+        exe_dir / f"{name}.exe",
+    )
+    for cand in bundled_candidates:
+        if cand.exists():
+            return str(cand)
     found = shutil.which(name)
     if found:
         return found

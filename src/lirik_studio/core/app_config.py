@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from lirik_studio.core.errors import ConfigError
-from lirik_studio.core.paths import APP_CONFIG_PATH
+from lirik_studio.core.paths import APP_CONFIG_PATH, bootstrap_user_data
 
 VALID_TIMESTAMP_FORMATS = {"seconds", "mmss"}
 VALID_RESOLUTIONS = {"720p", "1080p", "4k", "4K"}
@@ -86,6 +86,8 @@ def _validate_config(config: AppConfig) -> None:
 def load_app_config(config_path: Path | None = None) -> AppConfig:
     """Ayar dosyasını diskten okur ve doğrulayarak `AppConfig` nesnesi döndürür."""
     target = config_path or APP_CONFIG_PATH
+    if config_path is None and not target.exists():
+        bootstrap_user_data()
     if not target.exists():
         raise ConfigError(
             "Ayar dosyası (config/app_config.json) bulunamadı.",

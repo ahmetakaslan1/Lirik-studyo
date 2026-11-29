@@ -253,3 +253,28 @@ def test_studio_preview_quality_cover_fill_and_quota_info(tmp_path: Path, monkey
     assert "Sözleri Saniyeye Oturtma" in dlg_labels
     dlg.close()
     win.close()
+
+
+def test_frozen_runtime_bootstrap_creates_env_config_and_workspace(tmp_path: Path) -> None:
+    """Kurulu (.exe) modda .env ve app_config.json yokken otomatik oluşturulduğunu ve API key yazıldığını doğrular."""
+    from lirik_studio.ai.gemini_provider import read_api_key_optional, save_api_key_to_env
+    from lirik_studio.core.app_config import load_app_config
+    from lirik_studio.core.paths import BUNDLE_ROOT, bootstrap_user_data, get_user_data_dir
+
+    u_dir = get_user_data_dir(frozen=True, local_app_data=tmp_path)
+    assert u_dir == tmp_path / "LirikStudyo"
+
+    bootstrap_user_data(user_data_dir=u_dir, bundle_root=BUNDLE_ROOT, create_env_if_missing=True)
+    assert (u_dir / "config" / "app_config.json").exists()
+    assert (u_dir / ".env").exists()
+    assert (u_dir / "workspace" / "projects").is_dir()
+    assert (u_dir / "workspace" / "exports").is_dir()
+    assert (u_dir / "logs").is_dir()
+
+    cfg = load_app_config(u_dir / "config" / "app_config.json")
+    assert cfg.ai.model
+
+    fresh_env = u_dir / "yeni_klasor" / ".env"
+    save_api_key_to_env("AIzaFrozenTest999", env_path=fresh_env)
+    assert fresh_env.exists()
+    assert read_api_key_optional(fresh_env) == "AIzaFrozenTest999"

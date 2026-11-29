@@ -2,7 +2,7 @@
   "ai": {
     "provider": "gemini",
     "model": "gemini-3.8-flash",
-    "temperature": 0,
+    "temperature": 0.0,
     "max_audio_minutes": 10,
     "timestamp_format": "mmss"
   },
@@ -17,7 +17,7 @@
   "shortcuts": {
     "play_pause": "Space",
     "fullscreen": "F",
-    "delete_item": "Delete",
+    "delete_item": "Del",
     "move_up": "Ctrl+Left",
     "move_down": "Ctrl+Right",
     "mute_clip": "M",

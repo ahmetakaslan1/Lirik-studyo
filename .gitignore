@@ -1,4 +1,4 @@
-﻿.env
+.env
 .venv/
 workspace/
 logs/
@@ -7,3 +7,7 @@ __pycache__/
 .pytest_cache/
 experiments/inputs/
 experiments/outputs/
+build/
+dist/
+installer/staging/
+installer/output/
