@@ -1,5 +1,15 @@
 # Değişiklik Günlüğü
 
+## Faz 8 — Oturum Render Önbelleği, Gezinti Yığını, Proje Yönetimi ve Akıllı İşlem UX (TAMAM, 2026-11-29, etiket: `faz-8-tamam`)
+
+- `modules/studio_export.py`: İki aşamalı **oturum içi akıllı render önbelleği** (`STUDIO_CACHE_DIR`) eklendi; yalnızca altyazı/stil/ofset değiştiğinde görsel+geçiş+müzik temel katmanı (`base_<sig>.mp4`) baştan işlenmeden önbellekten alınarak yalnızca güncel altyazı basılır. Önbellek proje sıfırlandığında ve uygulama kapatıldığında (`MainWindow.closeEvent`) otomatik temizlenir.
+- `core/ffmpeg_runner.py`: FFmpeg `-progress` okuyucusu `out_time_us`, `out_time_ms` ve `out_time=HH:MM:SS.ffffff` biçimlerinin tamamını ayrıştırır; bilinen FFmpeg hataları (eksik dosya, izin/kilit, disk dolu, bozuk kodek, NVENC) anlaşılır Türkçe mesajlara çevrilir.
+- `ui/pages/studio_page.py`: Arka planda dışa aktarma sürerken mevcut yüklü önizleme `▶ Oynat` ile sıfırlanmadan izlenebilir; henüz önizleme yoksa dondurmayan net "işlemde bekleyin" uyarısı gösterilir; canlı ilerleme çubuğu ve **tahmini kalan süre (`ETA`)** daha belirgin hale getirildi.
+- `ui/widgets/studio_timeline_widget.py`: Zaman çizelgesi araç çubuğuna `◀ Geri Kaydır` / `İleri Kaydır ▶` düğmeleri, fare tekerleğiyle doğrudan yatay kaydırma (`wheelEvent`) ve yüksek kontrastlı 16px yatay kaydırma çubuğu eklendi.
+- `ui/main_window.py` ve `ui/home_screen.py`: Gerçek gezinti geçmişi yığını (`← Geri Dön` + `🏠 Ana Ekran` ayrımı — ör. `Ana Ekran → Son Kayıtlar → Stüdyo → Geri` doğrudan Son Kayıtlara döner) ve Ana Ekrandaki "Çok Kanallı Stüdyo" kartına **`⭐ En Popüler (Ana Stüdyo)`** vurgusu eklendi.
+- `project/storage.py`, `ui/pages/projects_page.py` ve `tests/conftest.py`: Son kayıtlı projeler ekranına **`📁 Klasörüne Git`** (`explorer /select`), **`🗑 Seçiliyi Sil`**, **`🧹 Tüm Listeyi Temizle`** ("Evet / Hayır" onaylı), sağ tık menüsü ve `Delete` kısayolu eklendi; testlerin gerçek `recent_projects.json` dosyasını kirletmesi `conftest.py` ile engellendi.
+- `tests/test_phase8_features.py`: Faz 0–8 tam sistem regresyon testleri (**38/38 test geçti**).
+
 ## Faz 7 — Kalıcı Medya Havuzu, Hareketli Arka Planlar, Stüdyoda Altyazı Stili ve İşlem Güvenliği (TAMAM, 2026-11-29, etiket: `faz-7-tamam`)
 
 - `ui/pages/studio_page.py`, `ui/widgets/studio_timeline_widget.py` ve `core/thumbnail_extractor.py`: `📁 Medyam` artık kalıcı medya havuzudur; zaman çizelgesinden silinen klipler havuzdan silinmez ve sürükle-bırak / `➕ Sahneye Ekle` ile çizelgeye tekrar yerleştirilebilir.

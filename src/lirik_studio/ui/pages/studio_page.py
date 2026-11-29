@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import time
 from typing import Any
 
 from PySide6.QtCore import QMimeData, QSize, Qt, QTimer
@@ -63,7 +64,11 @@ from lirik_studio.core.paths import (
 )
 from lirik_studio.core.thumbnail_extractor import get_or_create_video_thumbnail
 from lirik_studio.modules.audio_cutter import SUPPORTED_INPUT_AUDIO_EXTS
-from lirik_studio.modules.studio_export import export_studio_project, render_studio_preview
+from lirik_studio.modules.studio_export import (
+    clear_studio_render_cache,
+    export_studio_project,
+    render_studio_preview,
+)
 from lirik_studio.modules.subtitles import SUPPORTED_SUBTITLE_EXTS
 from lirik_studio.project.models import (
     IMAGE_EXTENSIONS,
@@ -185,6 +190,8 @@ class StudioPage(QWidget):
         self._pending_seek_sec: float | None = None
         self._pending_auto_play: bool = False
         self._pending_preview_restart: bool = False
+        self._job_start_ts: float = 0.0
+        self._current_job_pct: int = 0
         self._shortcuts: dict[str, QShortcut] = {}
         self._media_pool: list[dict[str, Any]] = []
         self._media_order_seq: int = 0
@@ -248,7 +255,7 @@ class StudioPage(QWidget):
         self.timeline_widget = StudioTimelineWidget(self)
         self.view_stack.addWidget(self._classic_tabs)
         self.view_stack.addWidget(self.timeline_widget)
-        self.view_stack.setMaximumHeight(188)
+        self.view_stack.setMaximumHeight(200)
         root.addWidget(self.view_stack)
 
         # Tek ve Birleşik Alt İşlem Çubuğu (Yinelenen düğmeler kaldırıldı)
@@ -277,11 +284,13 @@ class StudioPage(QWidget):
         self._progress = QProgressBar(self)
         self._progress.setRange(0, 100)
         self._progress.setValue(0)
-        self._progress.setMaximumHeight(14)
+        self._progress.setMinimumHeight(18)
+        self._progress.setMaximumHeight(20)
+        self._progress.setFormat("%p%")
         root.addWidget(self._progress)
 
         self._lbl_status = QLabel(S.STATUS_READY, self)
-        self._lbl_status.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self._lbl_status.setStyleSheet("color: #38bdf8; font-size: 13px; font-weight: bold;")
         root.addWidget(self._lbl_status)
 
         self._btn_preview_full.clicked.connect(self._on_full_preview_clicked)
@@ -319,7 +328,7 @@ class StudioPage(QWidget):
         is_timeline = mode_index == 1
         self.view_stack.setCurrentIndex(1 if is_timeline else 0)
         self._left_clipchamp_panel.setVisible(is_timeline)
-        self.view_stack.setMaximumHeight(188 if is_timeline else 16777215)
+        self.view_stack.setMaximumHeight(200 if is_timeline else 16777215)
         if is_timeline:
             if self._subtitle_scroll.parent() is not self._subtitle_v2_host:
                 self._subtitle_v2_layout.addWidget(self._subtitle_scroll)
@@ -394,14 +403,25 @@ class StudioPage(QWidget):
             sc.setKey(QKeySequence(seq_str))
 
     def _on_player_before_play(self) -> bool:
-        """Sahne değiştiyse Oynat düğmesine basıldığında otomatik olarak güncel tüm sahnenin önizlemesini üretir."""
+        """Oynat düğmesine basıldığında işlem durumunu bozmadan akıllı önizleme kararını verir."""
+        if self._active_job is not None:
+            if not self._is_preview_job:
+                # Arka planda dışa aktarma sürerken mevcut yüklü önizleme varsa sıfırlamadan çalmasına izin ver
+                if getattr(self._player, "_duration_ms", 0) > 0:
+                    return False
+                QMessageBox.information(
+                    self,
+                    S.DLG_INFO_TITLE,
+                    S.STU_BUSY_WAIT_WARN.format(job_name="Dışa Aktarma", pct=self._current_job_pct),
+                )
+                return True
+            # Ön izleme zaten üretiliyorsa %0'dan baştan başlatma; bitince otomatik oynat
+            self._pending_auto_play = True
+            return True
+
         if self._scene_dirty and self._has_any_scene_content():
             self._pending_auto_play = True
-            if self._active_job is None:
-                self._on_full_preview_clicked()
-            elif self._is_preview_job:
-                self._pending_preview_restart = True
-                self._active_job.request_cancel()
+            self._on_full_preview_clicked()
             return True
         return False
 
@@ -1175,6 +1195,7 @@ class StudioPage(QWidget):
         if self._active_job is not None and self._is_preview_job:
             self._active_job.request_cancel()
         self._player.stop()
+        clear_studio_render_cache()
         self._media_pool.clear()
         self.start_new_project()
         self._progress.setValue(0)
@@ -1512,6 +1533,13 @@ class StudioPage(QWidget):
 
     def _on_full_preview_clicked(self) -> None:
         """Sahnenin tamamını (görsel yoksa seçili arka plan rengiyle, müzik/altyazı dahil baştan sona) üretip oynatır."""
+        if self._active_job is not None and not self._is_preview_job:
+            QMessageBox.information(
+                self,
+                S.DLG_INFO_TITLE,
+                S.STU_BUSY_WAIT_WARN.format(job_name="Dışa Aktarma", pct=self._current_job_pct),
+            )
+            return
         if not self._has_any_scene_content():
             QMessageBox.information(
                 self,
@@ -1528,6 +1556,13 @@ class StudioPage(QWidget):
         max_seconds: float | None = None,
         auto_play: bool = True,
     ) -> None:
+        if self._active_job is not None and not self._is_preview_job:
+            QMessageBox.information(
+                self,
+                S.DLG_INFO_TITLE,
+                S.STU_BUSY_WAIT_WARN.format(job_name="Dışa Aktarma", pct=self._current_job_pct),
+            )
+            return
         self._pending_auto_play = auto_play
         self._sync_subtitle_params()
         self._sync_audio_track_params()
@@ -1544,6 +1579,13 @@ class StudioPage(QWidget):
         )
 
     def _on_export_clicked(self) -> None:
+        if self._active_job is not None and not self._is_preview_job:
+            QMessageBox.information(
+                self,
+                S.DLG_INFO_TITLE,
+                S.STU_BUSY_WAIT_WARN.format(job_name="Dışa Aktarma", pct=self._current_job_pct),
+            )
+            return
         ensure_runtime_dirs()
         default_name = f"{self.project.name}.mp4"
         save_str, _ = QFileDialog.getSaveFileName(
@@ -1553,6 +1595,10 @@ class StudioPage(QWidget):
             self.start_export_job(Path(save_str))
 
     def start_export_job(self, output_path: Path) -> None:
+        if self._active_job is not None and self._is_preview_job:
+            self._pending_preview_restart = False
+            self._active_job.request_cancel()
+            self._active_job.wait(2500)
         self._pending_preview_restart = False
         self._sync_subtitle_params()
         self._sync_audio_track_params()
@@ -1565,11 +1611,36 @@ class StudioPage(QWidget):
             )
         )
 
+    def _format_eta(self, pct: int) -> str:
+        if pct <= 0:
+            return "Hazırlanıyor..."
+        elapsed = max(0.1, time.monotonic() - self._job_start_ts)
+        if pct < 100 and elapsed >= 1.0:
+            eta_sec = max(1, int(round(elapsed * (100 - pct) / pct)))
+            if eta_sec >= 60:
+                mins, rem = divmod(eta_sec, 60)
+                return f"Tahmini kalan: ~{mins} dk {rem:02d} sn"
+            return f"Tahmini kalan: ~{eta_sec} sn"
+        return f"Geçen: {int(round(elapsed))} sn"
+
+    def _on_job_progress(self, pct: int) -> None:
+        self._current_job_pct = pct
+        eta_txt = self._format_eta(pct)
+        self._progress.setValue(pct)
+        self._progress.setFormat(f"%{pct}  —  {eta_txt}" if pct > 0 else "Hazırlanıyor... %0")
+        if not self._is_preview_job:
+            self._lbl_status.setText(S.STU_EXPORT_LOCKED_HINT.format(pct=pct, eta=eta_txt))
+        else:
+            self._lbl_status.setText(f"⏳ Sahne önizlemesi güncelleniyor... %{pct} ({eta_txt})")
+
     def _run_job(self, task_fn) -> None:
-        self._player.stop()
+        if self._is_preview_job:
+            self._player.stop()
+        self._job_start_ts = time.monotonic()
+        self._current_job_pct = 0
         self._set_busy(True)
         job = BackgroundJob(task_fn, self)
-        job.progress_changed.connect(self._progress.setValue)
+        job.progress_changed.connect(self._on_job_progress)
         job.completed.connect(self._on_job_completed)
         job.failed.connect(self._on_job_failed)
         job.cancelled.connect(self._on_job_cancelled)
@@ -1754,4 +1825,11 @@ class StudioPage(QWidget):
 
         if busy:
             self._progress.setValue(0)
-            self._lbl_status.setText(S.STU_EXPORT_LOCKED_HINT if lock_edits else S.STATUS_PROCESSING)
+            self._progress.setFormat("Hazırlanıyor... %0")
+            self._lbl_status.setText(
+                S.STU_EXPORT_LOCKED_HINT.format(pct=0, eta="Hazırlanıyor...")
+                if lock_edits
+                else "⏳ Sahne önizlemesi güncelleniyor... %0"
+            )
+        else:
+            self._progress.setFormat("%p%")

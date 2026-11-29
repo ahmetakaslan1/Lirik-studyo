@@ -24,6 +24,7 @@ from lirik_studio.core.app_config import AppConfig, load_app_config
 from lirik_studio.core.app_state import AppState
 from lirik_studio.core.errors import FFmpegMissingError, UserFacingError
 from lirik_studio.core.ffmpeg_probe import ensure_ffmpeg_binaries
+from lirik_studio.modules.studio_export import clear_studio_render_cache
 from lirik_studio.ui import strings_tr as S
 from lirik_studio.ui.home_screen import HomeScreen
 from lirik_studio.ui.pages.ai_settings_dialog import AISettingsDialog
@@ -55,6 +56,7 @@ class MainWindow(QMainWindow):
 
         self.app_state = AppState(self)
         self.app_config: AppConfig | None = None
+        self._nav_history: list[str] = ["home"]
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -62,11 +64,17 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # Üst gezinti çubuğu
+        # Üst gezinti çubuğu (Geri Dön yığını + Ana Ekran + Yapay Zeka Ayarları)
         top_bar = QWidget(self)
         top_bar.setStyleSheet("background-color: #0f172a; border-bottom: 1px solid #1e293b;")
         top_layout = QHBoxLayout(top_bar)
         top_layout.setContentsMargins(18, 10, 18, 10)
+        top_layout.setSpacing(8)
+
+        self.btn_back = QPushButton(S.BTN_BACK, self)
+        self.btn_back.setVisible(False)
+        self.btn_back.clicked.connect(self.go_back)
+        top_layout.addWidget(self.btn_back)
 
         self.btn_home = QPushButton(S.BTN_HOME, self)
         self.btn_home.setVisible(False)
@@ -154,39 +162,53 @@ class MainWindow(QMainWindow):
                 player.stop()
         return True
 
+    def _switch_to_module_widget(self, module_key: str) -> None:
+        mapping = {
+            "home": self._home_scroll,
+            "audio_cutter": self._audio_scroll,
+            "video_cutter": self._video_scroll,
+            "subtitles": self._subtitles_scroll,
+            "lyrics_sync": self._lyrics_scroll,
+            "studio": self._studio_scroll,
+            "project": self._projects_scroll,
+        }
+        if module_key == "project":
+            self.projects_page.refresh_recent_list()
+        target = mapping.get(module_key, self._home_scroll)
+        self.stack.setCurrentWidget(target)
+        is_home = module_key == "home"
+        self.btn_back.setVisible(not is_home)
+        self.btn_home.setVisible(not is_home)
+
     def show_home(self) -> None:
         if not self._stop_all_players_and_previews():
             return
-        self.stack.setCurrentWidget(self._home_scroll)
-        self.btn_home.setVisible(False)
+        self._nav_history = ["home"]
+        self._switch_to_module_widget("home")
+
+    def go_back(self) -> None:
+        """Bir önceki ekrana döner (ör. Kayıtlı Projeler -> Stüdyo -> Geri => Kayıtlı Projeler)."""
+        if not self._stop_all_players_and_previews():
+            return
+        if len(self._nav_history) > 1:
+            self._nav_history.pop()
+        prev_key = self._nav_history[-1] if self._nav_history else "home"
+        self._switch_to_module_widget(prev_key)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if not self._stop_all_players_and_previews():
             event.ignore()
             return
+        clear_studio_render_cache()
         super().closeEvent(event)
 
     def open_module(self, module_key: str) -> None:
-        """Ana ekrandaki baloncuk anahtarına göre ilgili modül sayfasını açar."""
-        if module_key == "audio_cutter":
-            self.stack.setCurrentWidget(self._audio_scroll)
-            self.btn_home.setVisible(True)
-        elif module_key == "video_cutter":
-            self.stack.setCurrentWidget(self._video_scroll)
-            self.btn_home.setVisible(True)
-        elif module_key == "subtitles":
-            self.stack.setCurrentWidget(self._subtitles_scroll)
-            self.btn_home.setVisible(True)
-        elif module_key == "lyrics_sync":
-            self.stack.setCurrentWidget(self._lyrics_scroll)
-            self.btn_home.setVisible(True)
-        elif module_key == "studio":
-            self.stack.setCurrentWidget(self._studio_scroll)
-            self.btn_home.setVisible(True)
-        elif module_key == "project":
-            self.projects_page.refresh_recent_list()
-            self.stack.setCurrentWidget(self._projects_scroll)
-            self.btn_home.setVisible(True)
+        """Ana ekrandaki baloncuk anahtarına göre ilgili modül sayfasını açar ve gezinti geçmişini korur."""
+        if not self._nav_history or self._nav_history[-1] != module_key:
+            if not self._stop_all_players_and_previews():
+                return
+            self._nav_history.append(module_key)
+        self._switch_to_module_widget(module_key)
 
     def _on_new_project_from_projects_page(self) -> None:
         self.studio_page.start_new_project()

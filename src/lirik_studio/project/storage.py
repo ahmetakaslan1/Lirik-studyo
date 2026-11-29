@@ -86,3 +86,28 @@ def record_recent_project(name: str, file_path: Path) -> None:
         json.dumps(existing[:MAX_RECENT_PROJECTS], ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def remove_recent_project(file_path: str | Path) -> None:
+    """Belirtilen proje yolunu son projeler listesinden kaldırır."""
+    ensure_runtime_dirs()
+    target_norm = str(Path(file_path))
+    try:
+        target_res = str(Path(file_path).resolve())
+    except OSError:
+        target_res = target_norm
+    existing = [
+        item
+        for item in get_recent_projects()
+        if item.get("path") not in (target_norm, target_res)
+    ]
+    RECENT_PROJECTS_FILE.write_text(
+        json.dumps(existing, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def clear_recent_projects() -> None:
+    """Son projeler listesindeki tüm kayıtları temizler."""
+    ensure_runtime_dirs()
+    RECENT_PROJECTS_FILE.write_text("[]\n", encoding="utf-8")

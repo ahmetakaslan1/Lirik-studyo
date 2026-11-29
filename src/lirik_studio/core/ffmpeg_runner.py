@@ -25,7 +25,7 @@ CancelCheck = Callable[[], bool]
 
 
 def _parse_progress_seconds(line: str) -> float | None:
-    """FFmpeg `-progress` çıktısındaki `out_time_us` veya `out_time_ms` satırını saniyeye çevirir."""
+    """FFmpeg `-progress` çıktısındaki `out_time_us`, `out_time_ms` veya `out_time` değerini saniyeye çevirir."""
     key, _, raw_val = line.strip().partition("=")
     if key in {"out_time_us", "out_time_ms"}:
         try:
@@ -33,7 +33,33 @@ def _parse_progress_seconds(line: str) -> float | None:
             return max(0.0, microseconds / 1_000_000.0)
         except ValueError:
             return None
+    if key == "out_time" and ":" in raw_val:
+        try:
+            parts = raw_val.strip().split(":")
+            if len(parts) == 3:
+                return max(0.0, int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2]))
+        except ValueError:
+            return None
     return None
+
+
+def _explain_ffmpeg_error(stderr_tail: str) -> str:
+    """Bilinen FFmpeg hata nedenlerini kullanıcıya açık Türkçe mesaja dönüştürür."""
+    low = stderr_tail.lower()
+    if "no such file or directory" in low:
+        return "Kaynak veya hedef dosya diskte bulunamadı; dosya taşınmış ya da silinmiş olabilir."
+    if "permission denied" in low or "being used by another process" in low:
+        return "Dosyaya yazma izni yok veya hedef dosya başka bir programda açık."
+    if "no space left on device" in low:
+        return "Diskte yeterli boş alan kalmadığı için işlem tamamlanamadı."
+    if "invalid data found" in low or "moov atom not found" in low or "could not find codec" in low:
+        return "Seçilen medya dosyası bozuk veya desteklenmeyen bir biçimde."
+    if "nvenc" in low or "cuda" in low:
+        return "Donanım (NVENC) video kodlama başlatılamadı; ayarlarda veya sürücüde sorun olabilir."
+    last_line = next((ln.strip() for ln in reversed(stderr_tail.splitlines()) if ln.strip()), "")
+    if last_line:
+        return f"Medya işleme başarısız oldu: {last_line}"
+    return "Medya işleme başarısız oldu. Ayrıntılar günlük (logs/ffmpeg.log) dosyasına kaydedildi."
 
 
 def _safe_remove(path: Path | None) -> None:
@@ -156,10 +182,7 @@ def run_ffmpeg_command(
         tail = "\n".join(stderr_lines[-20:])
         ffmpeg_logger.error("HATA (kod=%s): %s", process.returncode, tail)
         app_logger.error("FFmpeg hatası (kod=%s): %s", process.returncode, tail)
-        raise FFmpegExecutionError(
-            "Medya işleme başarısız oldu. Ayrıntılar günlük (logs/ffmpeg.log) dosyasına kaydedildi.",
-            detail=tail,
-        )
+        raise FFmpegExecutionError(_explain_ffmpeg_error(tail), detail=tail)
 
     if temp_output is not None and output_path is not None:
         if output_path.exists():
