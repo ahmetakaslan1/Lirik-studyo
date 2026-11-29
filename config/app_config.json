@@ -4,7 +4,7 @@
     "model": "gemini-3.8-flash",
     "temperature": 0,
     "max_audio_minutes": 10,
-    "timestamp_format": "seconds"
+    "timestamp_format": "mmss"
   },
   "ffmpeg": {
     "prefer_nvenc": true,
