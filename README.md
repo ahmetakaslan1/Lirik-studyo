@@ -40,7 +40,7 @@ Bir şarkıya lirik klip veya altyazılı video hazırlamak istediğinizde genel
 ## Öne Çıkan Özellikler
 
 ### 1. Sesten veya Metinden Söz Zamanlama (`SRT / LRC / VTT`)
-* **İki farklı başlangıç yolu:** Elinizde hazır `.txt` sözleri varsa yükleyip şarkıyla hizalayabilir; **hiç yazılı söz yoksa doğrudan şarkıyı dinletip** yapay zekânın duyduğu sözleri + dakika/saniye aralıklarını taslak olarak çıkarmasını sağlayabilirsiniz *(Türkçe, Kürtçe, İngilizce, Japonca dahil)*.
+* **İki farklı başlangıç yolu:** Elinizde hazır `.txt` sözleri varsa yükleyip şarkıyla hizalayabilir; **hiç yazılı söz yoksa doğrudan şarkıyı dinletip** yapay zekânın duyduğu sözleri + dakika/saniye aralıklarını taslak olarak çıkarmasını sağlayabilirsiniz *(Türkçe, Kürtçe, İngilizce, Japonca... dahil)*.
 * **Kontrol her zaman sizde:** Yapay zekânın çıkardığı taslak doğrudan kesin doğru kabul edilmez; üstteki düzenleme kutusundan, **Geniş Pencere Düzenleyici**'den veya tablodan kelimeleri ve saniyeleri değiştirebilirsiniz.
 * **İnce ayar araçları:** Tek tıkla tüm şarkıyı `−1.0 / +1.0 sn` veya seçili satırdan sonrasını `±0.1 / ±0.5 sn` kaydırma, şarkı çalarken *"Şu Anki Anı Başlangıç Yap"* ve istenirse **2 aşamalı hassas zamanlama** seçeneği.
 
