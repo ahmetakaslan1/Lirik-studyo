@@ -12,14 +12,14 @@
 
   <br />
 
-  <a href="https://github.com/ahmetakaslan1/lirik-studyo/releases/latest/download/LirikStudyo_Kurulum.exe">
+  <a href="https://github.com/ahmetakaslan1/lirik-studyo-/releases/latest/download/LirikStudyo_Kurulum.exe">
     <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Windows%20%C4%B0%C3%A7in%20%C4%B0ndir-LirikStudyo__Kurulum.exe%20(64--bit)-16a34a?style=for-the-badge&logo=windows" alt="Windows İçin İndir" />
   </a>
 
   <p>
     <sub>
       <strong>Windows 10 / 11 (64-bit) uyumludur.</strong> Harici Python veya FFmpeg kurmanız gerekmez — kurulum sihirbazıyla tek seferde açılır.<br />
-      👉 Doğrudan indirme bağlantısı: <a href="https://github.com/ahmetakaslan1/lirik-studyo/releases/latest/download/LirikStudyo_Kurulum.exe">LirikStudyo_Kurulum.exe</a>
+      👉 Doğrudan indirme bağlantısı: <a href="https://github.com/ahmetakaslan1/lirik-studyo-/releases/latest/download/LirikStudyo_Kurulum.exe">LirikStudyo_Kurulum.exe</a>
     </sub>
   </p>
 </div>
@@ -87,8 +87,8 @@ Uygulamayı denerken karşılaştığınız bir hatayı, sıkıştığınız bir
 
 ### Çalıştırma
 ```powershell
-git clone https://github.com/ahmetakaslan1/lirik-studyo.git
-cd lirik-studyo
+git clone https://github.com/ahmetakaslan1/lirik-studyo-.git
+cd lirik-studyo-
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
